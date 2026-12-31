@@ -1,0 +1,22 @@
+reactor Counter {
+    timer tick(1 msec, 1 msec)
+    state value: int = 0
+
+    reaction(startup) {=
+        self->value = 1;
+    =}
+
+    reaction(tick) {=
+        if (self->value < 8) {
+            self->value += 3;
+        } else {
+            self->value = 2;
+        }
+    =}
+}
+
+@platform("native")
+@timeout(3 msec)
+main reactor {
+    counter = new Counter()
+}
