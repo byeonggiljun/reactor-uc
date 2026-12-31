@@ -7,8 +7,14 @@
 typedef struct {
   Platform super;
   mutex_t lock;
-  unsigned irq_mask;
 } PlatformRiot;
 
-void PlatformRiot_ctor(Platform *self);
+typedef struct {
+  Mutex super;
+  mutex_t mutex;
+} MutexRiot;
+
+#define PLATFORM_T PlatformRiot
+#define MUTEX_T MutexRiot
+
 #endif

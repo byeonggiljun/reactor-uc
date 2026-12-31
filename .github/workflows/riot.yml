@@ -1,6 +1,8 @@
 name: "Platform: RIOT"
 
 on:
+  push:
+    branches: [ main ]
   pull_request:
 
 jobs:
@@ -15,6 +17,17 @@ jobs:
       RIOTBASE: "/opt/riot-cb5500b4b7600d95f42a3070abae402be4f63845"
       REACTOR_UC_PATH: ${{ github.workspace }}
     steps:
+      - name: Free Disk Space (Ubuntu)
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
+
       - name: Checkout
         uses: actions/checkout@v3
         with:
@@ -28,8 +41,21 @@ jobs:
 
       - name: Run platform tests
         working-directory: ${{ github.workspace }}/test/platform/riot
-        run: ./runAll.sh
+        run: timeout 120 ./runAll.sh
 
       - name: Build examples
         working-directory: ${{ github.workspace }}/examples/riot
         run: ./buildAll.sh
+        
+      - name: Clone template repository
+        uses: actions/checkout@v3
+        with:
+          repository: lf-lang/ulf-riot-template
+          submodules: recursive
+          path: ulf-riot-template
+
+      - name: Test template repository
+        working-directory: ${{ github.workspace }}/ulf-riot-template
+        run: ./.github/scripts/run-all.sh
+
+

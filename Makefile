@@ -1,6 +1,9 @@
-.PHONY: clean test coverage asan format format-check ci lf-test lib proto
+.PHONY: clean test coverage asan format format-check ci lf-test lib proto docs platform-test examples complexity unit-test unit-test-lf-test lf-generate
 
-test: unit-test lf-test
+# Extra flags forwarded to every cmake configure (e.g. -DLF_SKIP_GENERATE=ON from CI)
+CMAKE_EXTRA_FLAGS ?=
+
+test: unit-test-lf-test platform-test examples
 
 # Generate protobuf code
 proto:
@@ -12,41 +15,67 @@ lib:
 	cmake --build build
 	make -C build
 
+# Build and run the unit and LF tests
+unit-test-lf-test:
+	cmake -Bbuild -DBUILD_TESTS=ON $(CMAKE_EXTRA_FLAGS)
+	cmake --build build
+	cd build && ctest --output-on-failure
+
 # Build and run the unit tests
 unit-test:
-	cmake -Bbuild -DBUILD_TESTS=ON
+	cmake -Bbuild -DBUILD_UNIT_TESTS=ON -DBUILD_LF_TESTS=OFF $(CMAKE_EXTRA_FLAGS)
 	cmake --build build
-	make test -C build
+	cd build && ctest --output-on-failure
 
-# Build and run lf tests
+# Build and run the LF tests
 lf-test:
-	make -C test/lf
+	cmake -Bbuild -DBUILD_LF_TESTS=ON -DBUILD_UNIT_TESTS=OFF $(CMAKE_EXTRA_FLAGS)
+	cmake --build build
+	cd build && ctest --output-on-failure
+
+# Configure-only: populate src-gen by running LFC on the LF tests, no C compilation.
+lf-generate:
+	cmake -Bbuild -DBUILD_LF_TESTS=ON -DBUILD_UNIT_TESTS=OFF $(CMAKE_EXTRA_FLAGS)
+
+platform-test:
+	cd test/platform && ./runAll.sh
+
+examples:
+	cd examples && ./runAll.sh
 
 # Get coverage data on unit tests
 coverage:
-	cmake -Bbuild -DBUILD_TESTS=ON -DTEST_COVERAGE=ON
+	cmake -Bbuild -DBUILD_TESTS=ON -DTEST_COVERAGE=ON $(CMAKE_EXTRA_FLAGS)
 	cmake --build build
 	make coverage -C build
 
 # Compile tests with AddressSanitizer and run them
 asan:
-	cmake -Bbuild -DASAN=ON -DBUILD_TESTS=ON
+	cmake -Bbuild -DASAN=ON -DBUILD_TESTS=ON $(CMAKE_EXTRA_FLAGS)
 	cmake --build build
 	make test -C build
 
 # Format the code base
-SRC_FILES := $(shell find ./src -path ./src/generated -prune -o -name '*.c' -print)
+SRC_FILES := $(shell find ./src ./test/unit/ -path ./src/generated -prune -o -name '*.c' -print)
 HDR_FILES := $(shell find ./include -path ./include/reactor-uc/generated -prune -o -name '*.h' -print)
 
 format:
 	clang-format -i -style=file $(SRC_FILES) $(HDR_FILES)
+	cd ulf && ./gradlew ktfmtFormat && ./gradlew spotlessApply && cd ..
 
 # Check that the code base is formatted
 format-check:
-	clang-format --dry-run --Werror -style=file $(SRC_FILES) $(HDR_FILES)
+	clang-format --dry-run --Werror -style=file $(SRC_FILES) $(HDR_FILES) || { echo "Run `make format` to fix formatting issues"; exit 1; }
+	cd ulf && ./gradlew ktfmtCheck && ./gradlew spotlessCheck && cd .. || { echo "Run `make format` to fix formatting issues"; exit 1; }
 
 # Run the entire CI flow
-ci: clean test coverage format-check
+ci: clean format test coverage
 
 clean:
-	rm -rf build test/lf/src-gen test/lf/bin
+	rm -rf build src-gen test/lf/src-gen test/lf/bin
+
+complexity:
+	complexity --histogram --score --thresh=2 $(SRC_FILES)
+
+doxygen:
+	doxygen

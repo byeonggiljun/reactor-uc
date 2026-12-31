@@ -30,12 +30,12 @@ LF_DEFINE_REACTION_BODY(Reactor_R2, reaction2) {
 // Reaction deadline handlers
 
 // Reaction constructors
-LF_DEFINE_REACTION_CTOR(Reactor_R2, reaction0, 0 );
-LF_DEFINE_REACTION_CTOR(Reactor_R2, reaction1, 1 );
-LF_DEFINE_REACTION_CTOR(Reactor_R2, reaction2, 2 );
+LF_DEFINE_REACTION_CTOR(Reactor_R2, reaction0, 0, NULL, NULL);
+LF_DEFINE_REACTION_CTOR(Reactor_R2, reaction1, 1, NULL, NULL);
+LF_DEFINE_REACTION_CTOR(Reactor_R2, reaction2, 2, NULL, NULL);
 LF_DEFINE_STARTUP_CTOR(Reactor_R2);
 LF_DEFINE_SHUTDOWN_CTOR(Reactor_R2);
-// Timer constructors 
+// Timer constructors
 
 // Port constructors
 LF_DEFINE_INPUT_CTOR(Reactor_R2, in, 1, 0, int, 0);
@@ -45,32 +45,32 @@ LF_REACTOR_CTOR_SIGNATURE_WITH_PARAMETERS(Reactor_R2 , InputExternalCtorArgs *_i
    LF_REACTOR_CTOR_PREAMBLE();
    LF_REACTOR_CTOR(Reactor_R2);
    // Initialize Reactor parameters
-   
+
    self->expected = expected;
-   // Initialize State variables 
+   // Initialize State variables
    self->cnt = 0;
-        
+
    // Initialize Timers
    // Initialize actions and builtin triggers
-   
+
    LF_INITIALIZE_STARTUP(Reactor_R2);
    LF_INITIALIZE_SHUTDOWN(Reactor_R2);
    // Initialize ports
    LF_INITIALIZE_INPUT(Reactor_R2, in, 1, _in_external);
    // Initialize connections
-   
-   // Do connections 
-   
-   // Initialize Reactions 
-   LF_INITIALIZE_REACTION(Reactor_R2, reaction0);
+
+   // Do connections
+
+   // Initialize Reactions
+   LF_INITIALIZE_REACTION(Reactor_R2, reaction0, NEVER);
      LF_STARTUP_REGISTER_EFFECT(self->reaction0);
-           
-           
-   LF_INITIALIZE_REACTION(Reactor_R2, reaction1);
+
+
+   LF_INITIALIZE_REACTION(Reactor_R2, reaction1, NEVER);
      LF_PORT_REGISTER_EFFECT(self->in, self->reaction1, 1);
-           
-           
-   LF_INITIALIZE_REACTION(Reactor_R2, reaction2);
+
+
+   LF_INITIALIZE_REACTION(Reactor_R2, reaction2, NEVER);
      LF_SHUTDOWN_REGISTER_EFFECT(self->reaction2);
-           
+
 }

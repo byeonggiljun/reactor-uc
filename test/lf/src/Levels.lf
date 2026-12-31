@@ -1,9 +1,0 @@
-target uC {
-  platform: Native
-}
-
-main reactor {
-  reaction(startup) {=
-    printf("TODO implement this test");
-  =}
-}

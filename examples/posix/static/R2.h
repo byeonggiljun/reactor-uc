@@ -9,7 +9,7 @@
 LF_DEFINE_REACTION_STRUCT(Reactor_R2, reaction0, 0);
 LF_DEFINE_REACTION_STRUCT(Reactor_R2, reaction1, 0);
 LF_DEFINE_REACTION_STRUCT(Reactor_R2, reaction2, 0);
-// Timer structs 
+// Timer structs
 
 LF_DEFINE_STARTUP_STRUCT(Reactor_R2, 1, 0);
 LF_DEFINE_SHUTDOWN_STRUCT(Reactor_R2, 1, 0);
@@ -21,20 +21,20 @@ LF_DEFINE_INPUT_STRUCT(Reactor_R2, in, 1, 0, int, 0);
 typedef struct {
   Reactor super;
   // Child reactor fields
-  
+
   LF_REACTION_INSTANCE(Reactor_R2, reaction0);
   LF_REACTION_INSTANCE(Reactor_R2, reaction1);
   LF_REACTION_INSTANCE(Reactor_R2, reaction2);
   // Timers
-  
+
   // Actions and builtin triggers
-  
+
   LF_STARTUP_INSTANCE(Reactor_R2);LF_SHUTDOWN_INSTANCE(Reactor_R2);
-  // Connections 
-  
-  // Ports 
+  // Connections
+
+  // Ports
   LF_PORT_INSTANCE(Reactor_R2, in, 1);
-  // State variables 
+  // State variables
   int cnt;
   // Reactor parameters
   int expected;

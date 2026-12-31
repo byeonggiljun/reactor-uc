@@ -9,7 +9,7 @@ LF_DEFINE_REACTION_BODY(ActionLib, reaction) {
 
   if (env->get_elapsed_logical_time(env) == MSEC(1)) {
     TEST_ASSERT_EQUAL(2, self->cnt);
-    env->request_shutdown(env);
+    env->request_shutdown(env, MSEC(0));
   }
 
   lf_schedule(act, MSEC(1), ++self->cnt);
@@ -25,9 +25,7 @@ LF_DEFINE_REACTION_BODY(ActionLib, r_shutdown) {
   TEST_ASSERT_EQUAL(1, env->scheduler->current_tag(env->scheduler).microstep);
 }
 
-void test_run() {
-  action_lib_start(MSEC(100));
-}
+void test_run() { lf_start(); }
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_run);

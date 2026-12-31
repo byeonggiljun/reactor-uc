@@ -2,108 +2,150 @@
 #include <assert.h>
 #include <stdbool.h>
 #include <string.h>
+#include <reactor-uc/environment.h>
+#include "reactor-uc/logging.h"
+#include "s4noc_channel.h"
 
 #include <machine/rtc.h>
 #include <machine/exceptions.h>
+#include <pthread.h>
 
-static PlatformPatmos platform;
+static PlatformPatmos platform = {0};
+static pthread_mutex_t log_lock = PTHREAD_MUTEX_INITIALIZER;
 
-void Platform_vprintf(const char *fmt, va_list args) { vprintf(fmt, args); }
-
-lf_ret_t PlatformPatmos_initialize(Platform *self) {
-  (void)self;
-  return LF_OK;
+void Platform_vprintf(const char* fmt, va_list args) {
+  pthread_mutex_lock(&log_lock);
+  vprintf(fmt, args);
+  pthread_mutex_unlock(&log_lock);
 }
 
-instant_t PlatformPatmos_get_physical_time(Platform *self) {
-  (void)self;
+instant_t PlatformPatmos_get_physical_time(Platform* super) {
+  (void)super;
   return USEC(get_cpu_usecs());
 }
 
-lf_ret_t PlatformPatmos_wait_until_interruptible(Platform *untyped_self, instant_t wakeup_time) {
-  PlatformPatmos *self = (PlatformPatmos *)untyped_self;
-  self->async_event = false;
-  untyped_self->leave_critical_section(untyped_self); // turing on interrupts
+lf_ret_t PlatformPatmos_wait_until_interruptible(Platform* super, instant_t wakeup_time) {
+  PlatformPatmos* self = (PlatformPatmos*)super;
 
-  instant_t now = untyped_self->get_physical_time(untyped_self);
-
-  // Do busy sleep
-  do {
-    now = untyped_self->get_physical_time(untyped_self);
-  } while ((now < wakeup_time) && !self->async_event);
-
-  untyped_self->enter_critical_section(untyped_self);
-
+  instant_t now = super->get_physical_time(super);
+  LF_DEBUG(PLATFORM, "PlatformPatmos_wait_until_interruptible: now: %llu sleeping until %llu", now, wakeup_time);
+  // If notify() was called, return immediately to indicate the sleep
+  // was interrupted so the scheduler can re-evaluate queues.
   if (self->async_event) {
     self->async_event = false;
-    return LF_ERR;
-  } else {
-    return LF_OK;
+    return LF_SLEEP_INTERRUPTED;
   }
 
-  interval_t sleep_duration = wakeup_time - untyped_self->get_physical_time(untyped_self);
+  // Do busy sleep, but return early if an async event/notification arrives.
+  do {
+    volatile _IODEV int* s4noc_status = (volatile _IODEV int*)PATMOS_IO_S4NOC;
+    volatile _IODEV int* s4noc_source = (volatile _IODEV int*)(PATMOS_IO_S4NOC + 8);
+
+    S4NOCPollChannel* chan = s4noc_global_state.core_channels[get_cpuid()][*s4noc_source];
+    if ((*s4noc_status & 0x02) != 0) {
+      S4NOCPollChannel_poll((NetworkChannel*)chan);
+    }
+
+    // If someone called notify(), wake up early and let the caller know sleep
+    // was interrupted so the scheduler can act on the new event.
+    if (self->async_event) {
+      self->async_event = false;
+      return LF_SLEEP_INTERRUPTED;
+    }
+
+    now = super->get_physical_time(super);
+  } while (now < wakeup_time);
+
+  interval_t sleep_duration = wakeup_time - super->get_physical_time(super);
   if (sleep_duration < 0) {
     return LF_OK;
   }
-
-  untyped_self->leave_critical_section(untyped_self);
 
   return LF_OK;
 }
 
-lf_ret_t PlatformPatmos_wait_until(Platform *untyped_self, instant_t wakeup_time) {
-  interval_t sleep_duration = wakeup_time - untyped_self->get_physical_time(untyped_self);
+lf_ret_t PlatformPatmos_wait_until(Platform* super, instant_t wakeup_time) {
+  interval_t sleep_duration = wakeup_time - super->get_physical_time(super);
   if (sleep_duration < 0) {
     return LF_OK;
   }
 
-  instant_t now = untyped_self->get_physical_time(untyped_self);
+  instant_t now = super->get_physical_time(super);
+  LF_DEBUG(PLATFORM, "PlatformPatmos_wait_until: now: %llu sleeping until %llu", now, wakeup_time);
 
   // Do busy sleep
   do {
-    now = untyped_self->get_physical_time(untyped_self);
+    now = super->get_physical_time(super);
   } while (now < wakeup_time);
   return LF_OK;
 }
 
-lf_ret_t PlatformPatmos_wait_for(Platform *self, interval_t duration) {
-  (void)self;
+lf_ret_t PlatformPatmos_wait_for(Platform* super, interval_t duration) {
   if (duration <= 0) {
     return LF_OK;
   }
 
-  instant_t now = self->get_physical_time(self);
+  instant_t now = super->get_physical_time(super);
   instant_t wakeup = now + duration;
+  LF_DEBUG(PLATFORM, "PlatformPatmos_wait_for: now: %llu sleeping for %llu", now, duration);
 
   // Do busy sleep
   do {
-    now = self->get_physical_time(self);
-  } while ((now < wakeup));
+    now = super->get_physical_time(super);
+  } while (now < wakeup);
 
   return LF_OK;
 }
 
-void PlatformPatmos_leave_critical_section(Platform *self) {
-  (void)self;
-  intr_enable();
+void PlatformPatmos_leave_critical_section(Platform* super) { (void)super; }
+
+void PlatformPatmos_enter_critical_section(Platform* super) { (void)super; }
+
+void PlatformPatmos_notify(Platform* super) {
+  PlatformPatmos* self = (PlatformPatmos*)super;
+  self->async_event = true;
 }
 
-void PlatformPatmos_enter_critical_section(Platform *self) {
-  (void)self;
-  intr_disable();
+void Platform_ctor(Platform* super) {
+  PlatformPatmos* self = (PlatformPatmos*)super;
+  super->get_physical_time = PlatformPatmos_get_physical_time;
+  super->wait_until = PlatformPatmos_wait_until;
+  super->wait_for = PlatformPatmos_wait_for;
+  super->wait_until_interruptible = PlatformPatmos_wait_until_interruptible;
+  super->notify = PlatformPatmos_notify;
+  self->num_nested_critical_sections = 0;
+  LF_DEBUG(PLATFORM, "PlatformPatmos initialized");
 }
 
-void PlatformPatmos_new_async_event(Platform *self) { ((PlatformPatmos *)self)->async_event = true; }
+Platform* Platform_new(void) { return (Platform*)&platform; }
 
-void Platform_ctor(Platform *self) {
-  self->initialize = PlatformPatmos_initialize;
-  self->enter_critical_section = PlatformPatmos_enter_critical_section;
-  self->leave_critical_section = PlatformPatmos_leave_critical_section;
-  self->get_physical_time = PlatformPatmos_get_physical_time;
-  self->wait_until = PlatformPatmos_wait_until;
-  self->wait_for = PlatformPatmos_wait_for;
-  self->wait_until_interruptible = PlatformPatmos_wait_until_interruptible;
-  self->new_async_event = PlatformPatmos_new_async_event;
+void MutexPatmos_unlock(Mutex* super) {
+  (void)super;
+  PlatformPatmos* platform = (PlatformPatmos*)_lf_environment->platform;
+  if (platform->num_nested_critical_sections == 0) {
+    LF_ERR(PLATFORM, "MutexPatmos_unlock underflow before decrement");
+    throw("MutexPatmos_unlock underflow before decrement");
+  }
+  platform->num_nested_critical_sections--;
+  if (platform->num_nested_critical_sections == 0) {
+    intr_enable();
+  } else if (platform->num_nested_critical_sections < 0) {
+    LF_ERR(PLATFORM, "MutexPatmos_unlock underflow after decrement: %d", platform->num_nested_critical_sections);
+    throw("MutexPatmos_unlock underflow after decrement");
+    validate(false);
+  }
 }
 
-Platform *Platform_new(void) { return (Platform *)&platform; }
+void MutexPatmos_lock(Mutex* super) {
+  (void)super;
+  PlatformPatmos* platform = (PlatformPatmos*)_lf_environment->platform;
+  if (platform->num_nested_critical_sections == 0) {
+    intr_disable();
+  }
+  platform->num_nested_critical_sections++;
+}
+
+void Mutex_ctor(Mutex* super) {
+  super->lock = MutexPatmos_lock;
+  super->unlock = MutexPatmos_unlock;
+}

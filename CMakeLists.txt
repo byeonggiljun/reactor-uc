@@ -5,21 +5,12 @@ project(reactor-uc LANGUAGES C)
 set(BUILD_TESTS OFF CACHE BOOL "Build all tests")
 set(BUILD_LF_TESTS OFF CACHE BOOL "Build lf tests")
 set(BUILD_UNIT_TESTS OFF CACHE BOOL "Build unit tests")
-set(TEST_COVERAGE OFF CACHE BOOL "Compute test coverage")
 set(ASAN OFF CACHE BOOL "Compile with AddressSanitizer")
 set(PLATFORM "POSIX" CACHE STRING "Platform to target")
-set(SCHEDULER "DYNAMIC" CACHE STRING "Scheduler to use")
-set(EVENT_QUEUE_SIZE 32 CACHE STRING "Static size of the event queue")
-set(REACTION_QUEUE_SIZE 32 CACHE STRING "Static size of the reaction queue")
+set(SCHEDULER "STATIC" CACHE STRING "Scheduler to use")
 set(NETWORK_CHANNEL_TCP_POSIX OFF CACHE BOOL "Use POSIX TCP NetworkChannel")
+set(FEDERATED OFF CACHE BOOL "Compile with federated sources")
 
-# Code coverage setup 
-if(TEST_COVERAGE)
-  set(CMAKE_BUILD_TYPE "Debug")
-  include(external/cmake/CodeCoverage.cmake)
-  append_coverage_compiler_flags()
-  add_compile_options(-fprofile-update=atomic)
-endif()
 
 # Setup AddressSanitizer for chasing memory bugs.
 if(ASAN)
@@ -31,7 +22,12 @@ endif()
 if(BUILD_TESTS)
   set(BUILD_LF_TESTS ON)
   set(BUILD_UNIT_TESTS ON)
+endif()
+
+if(BUILD_UNIT_TESTS OR BUILD_LF_TESTS)
   set(NETWORK_CHANNEL_TCP_POSIX ON) # TODO: This is currently needed because one of the tests uses this stack, we need a nicer way of selecting build options for tests and apps.
+  set(FEDERATED ON)
+  set(LFC_RUNTIME_SYMLINK ON) 
   set(CMAKE_BUILD_TYPE "Debug")
   find_program(CLANG_TIDY clang-tidy)
   if (CLANG_TIDY)
@@ -41,7 +37,7 @@ if(BUILD_TESTS)
   endif()
 endif()
 
-file(GLOB SOURCES "src/*.c" "external/proto/*.c")
+file(GLOB SOURCES "src/*.c" "src/network_channel/*.c" "external/proto/*.c")
 set(NANOPB_PATH external/nanopb)
 
 if (PLATFORM STREQUAL "POSIX")
@@ -66,6 +62,15 @@ elseif (PLATFORM STREQUAL "PICO")
 
 elseif (PLATFORM STREQUAL "PATMOS")
   add_library(reactor-uc STATIC ${SOURCES})
+elseif( PLATFORM STREQUAL "FREERTOS")
+  add_library(reactor-uc STATIC ${SOURCES})
+  # Include FreeRTOSConfig directory 
+  target_include_directories(reactor-uc PUBLIC ${FREERTOS_CONFIG_PATH})
+
+  target_link_libraries(reactor-uc PUBLIC FreeRTOS-Kernel FreeRTOS-Kernel-Heap1)
+elseif (PLATFORM STREQUAL "ESP_IDF")
+  add_library(reactor-uc STATIC ${SOURCES})
+  target_link_libraries(reactor-uc PUBLIC idf::freertos idf::spi_flash idf::esp_timer)
 else ()
   message(FATAL_ERROR "No valid platform specified")
 endif ()
@@ -80,16 +85,23 @@ endif()
 # Add compile definitions for platform and network channel specifics.
 target_compile_definitions(reactor-uc PUBLIC "PLATFORM_${PLATFORM}")
 
-# Add compile definition for scheduler used
+# A static build also supports programs built against the dynamic scheduler API.
+if(SCHEDULER STREQUAL "STATIC")
+  target_sources(reactor-uc PRIVATE
+    src/schedulers/static/scheduler.c
+    src/schedulers/static/instructions.c
+    src/schedulers/static/circular_buffer.c)
+elseif(NOT SCHEDULER STREQUAL "DYNAMIC")
+  message(FATAL_ERROR "Unsupported scheduler ${SCHEDULER}")
+endif()
 target_compile_definitions(reactor-uc PUBLIC "SCHEDULER_${SCHEDULER}")
-
-# Add compile definitions for event and reaction queue sizes. Has to be PUBLIC because they are used in the header files.
-message(STATUS "Setting event queue size to ${EVENT_QUEUE_SIZE} and reaction queue size to ${REACTION_QUEUE_SIZE}")
-target_compile_definitions(reactor-uc PUBLIC EVENT_QUEUE_SIZE=${EVENT_QUEUE_SIZE})
-target_compile_definitions(reactor-uc PUBLIC REACTION_QUEUE_SIZE=${REACTION_QUEUE_SIZE})
 
 if(NETWORK_CHANNEL_TCP_POSIX)
   target_compile_definitions(reactor-uc PRIVATE NETWORK_CHANNEL_TCP_POSIX)
+endif()
+
+if(FEDERATED)
+  target_compile_definitions(reactor-uc PUBLIC FEDERATED)
 endif()
 
 target_compile_options(reactor-uc PRIVATE -Wall -Wextra -Werror)
@@ -102,11 +114,8 @@ endif()
 add_compile_options (-fdiagnostics-color=always)
 target_include_directories(reactor-uc PUBLIC ${CMAKE_CURRENT_LIST_DIR}/include ${CMAKE_CURRENT_LIST_DIR}/external)
 
-if(BUILD_UNIT_TESTS)
-  set(UNITY_DIR ${CMAKE_CURRENT_LIST_DIR}/external/Unity)
+
+if(BUILD_UNIT_TESTS OR BUILD_LF_TESTS)
   include(CTest)
-  add_library(Unity STATIC ${UNITY_DIR}/src/unity.c)
-  target_include_directories(Unity PUBLIC ${UNITY_DIR}/src)
-  set_target_properties( Unity PROPERTIES C_CLANG_TIDY "") # Disable clang-tidy for this external lib.
-  add_subdirectory(test/unit)
+  add_subdirectory(test)
 endif()

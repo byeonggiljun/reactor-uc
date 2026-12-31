@@ -1,5 +1,7 @@
 #include "reactor-uc/platform/posix/tcp_ip_channel.h"
 #include "reactor-uc/reactor-uc.h"
+#include "reactor-uc/environments/federated_environment.h"
+#include "reactor-uc/startup_coordinator.h"
 #include "unity.h"
 #include "test_util.h"
 #include <inttypes.h>
@@ -14,25 +16,25 @@
 #define PORT 9000
 
 Reactor parent;
-Environment env;
-Environment *_lf_environment = &env;
+FederatedEnvironment env;
+Environment* _lf_environment = &env.super;
 FederatedConnectionBundle server_bundle;
 FederatedConnectionBundle client_bundle;
-FederatedConnectionBundle *net_bundles[] = {&server_bundle, &client_bundle};
+FederatedConnectionBundle* net_bundles[] = {&server_bundle, &client_bundle};
+StartupCoordinator startup_coordinator;
+ShutdownCoordinator shutdown_coordinator;
 
 TcpIpChannel _server_tcp_channel;
 TcpIpChannel _client_tcp_channel;
-NetworkChannel *server_channel = &_server_tcp_channel.super;
-NetworkChannel *client_channel = &_client_tcp_channel.super;
+NetworkChannel* server_channel = &_server_tcp_channel.super;
+NetworkChannel* client_channel = &_client_tcp_channel.super;
 
 bool server_callback_called = false;
 bool client_callback_called = false;
 
 void setUp(void) {
   /* init environment */
-  Environment_ctor(&env, NULL);
-  env.net_bundles = net_bundles;
-  env.net_bundles_size = 2;
+  FederatedEnvironment_ctor(&env, NULL, NULL, false, net_bundles, 2, &startup_coordinator, &shutdown_coordinator, NULL);
 
   /* init server */
   TcpIpChannel_ctor(&_server_tcp_channel, HOST, PORT, AF_INET, true);
@@ -41,8 +43,8 @@ void setUp(void) {
   TcpIpChannel_ctor(&_client_tcp_channel, HOST, PORT, AF_INET, false);
 
   /* init bundles */
-  FederatedConnectionBundle_ctor(&server_bundle, &parent, server_channel, NULL, NULL, 0, NULL, NULL, 0);
-  FederatedConnectionBundle_ctor(&client_bundle, &parent, client_channel, NULL, NULL, 0, NULL, NULL, 0);
+  FederatedConnectionBundle_ctor(&server_bundle, &parent, server_channel, NULL, NULL, 0, NULL, NULL, 0, 0);
+  FederatedConnectionBundle_ctor(&client_bundle, &parent, client_channel, NULL, NULL, 0, NULL, NULL, 0, 0);
 }
 
 void tearDown(void) {
@@ -61,12 +63,12 @@ void test_open_connection_non_blocking(void) {
   TEST_ASSERT_TRUE(client_channel->is_connected(client_channel));
 }
 
-void server_callback_handler(FederatedConnectionBundle *self, const FederateMessage *_msg) {
+void server_callback_handler(FederatedConnectionBundle* self, const FederateMessage* _msg) {
   (void)self;
-  const TaggedMessage *msg = &_msg->message.tagged_message;
+  const TaggedMessage* msg = &_msg->message.tagged_message;
   printf("\nServer: Received message with connection number %i and content %s\n", msg->conn_id,
-         (char *)msg->payload.bytes);
-  TEST_ASSERT_EQUAL_STRING(MESSAGE_CONTENT, (char *)msg->payload.bytes);
+         (char*)msg->payload.bytes);
+  TEST_ASSERT_EQUAL_STRING(MESSAGE_CONTENT, (char*)msg->payload.bytes);
   TEST_ASSERT_EQUAL(MESSAGE_CONNECTION_ID, msg->conn_id);
 
   server_callback_called = true;
@@ -87,12 +89,11 @@ void test_client_send_and_server_recv(void) {
 
   /* create message */
   FederateMessage msg;
-  msg.type = MessageType_TAGGED_MESSAGE;
   msg.which_message = FederateMessage_tagged_message_tag;
 
-  TaggedMessage *port_message = &msg.message.tagged_message;
+  TaggedMessage* port_message = &msg.message.tagged_message;
   port_message->conn_id = MESSAGE_CONNECTION_ID;
-  const char *message = MESSAGE_CONTENT;
+  const char* message = MESSAGE_CONTENT;
   memcpy(port_message->payload.bytes, message, sizeof(MESSAGE_CONTENT)); // NOLINT
   port_message->payload.size = sizeof(MESSAGE_CONTENT);
 
@@ -106,12 +107,12 @@ void test_client_send_and_server_recv(void) {
   TEST_ASSERT_TRUE(server_callback_called);
 }
 
-void client_callback_handler(FederatedConnectionBundle *self, const FederateMessage *_msg) {
+void client_callback_handler(FederatedConnectionBundle* self, const FederateMessage* _msg) {
   (void)self;
-  const TaggedMessage *msg = &_msg->message.tagged_message;
+  const TaggedMessage* msg = &_msg->message.tagged_message;
   printf("\nClient: Received message with connection number %i and content %s\n", msg->conn_id,
-         (char *)msg->payload.bytes);
-  TEST_ASSERT_EQUAL_STRING(MESSAGE_CONTENT, (char *)msg->payload.bytes);
+         (char*)msg->payload.bytes);
+  TEST_ASSERT_EQUAL_STRING(MESSAGE_CONTENT, (char*)msg->payload.bytes);
   TEST_ASSERT_EQUAL(MESSAGE_CONNECTION_ID, msg->conn_id);
 
   client_callback_called = true;
@@ -132,12 +133,11 @@ void test_server_send_and_client_recv(void) {
 
   /* create message */
   FederateMessage msg;
-  msg.type = MessageType_TAGGED_MESSAGE;
   msg.which_message = FederateMessage_tagged_message_tag;
 
-  TaggedMessage *port_message = &msg.message.tagged_message;
+  TaggedMessage* port_message = &msg.message.tagged_message;
   port_message->conn_id = MESSAGE_CONNECTION_ID;
-  const char *message = MESSAGE_CONTENT;
+  const char* message = MESSAGE_CONTENT;
   memcpy(port_message->payload.bytes, message, sizeof(MESSAGE_CONTENT)); // NOLINT
   port_message->payload.size = sizeof(MESSAGE_CONTENT);
 

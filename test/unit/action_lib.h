@@ -1,24 +1,37 @@
 #ifndef ACTION_LIB_H
 #define ACTION_LIB_H
 #include "reactor-uc/reactor-uc.h"
+#include "reactor-uc/schedulers/dynamic/scheduler.h"
+
+#ifndef ACTION_LIB_POLICY
+#define ACTION_LIB_POLICY ACTION_POLICY_DEFER
+#endif
+
+#ifndef ACTION_LIB_MIN_SPACING
+#define ACTION_LIB_MIN_SPACING MSEC(0)
+#endif
+
+#ifndef ACTION_LIB_MAX_PENDING
+#define ACTION_LIB_MAX_PENDING 20
+#endif
 
 #ifdef ACTION_LIB_VOID_TYPE
-LF_DEFINE_ACTION_STRUCT_VOID(ActionLib, act, LOGICAL_ACTION, 1, 1,0, 2);
-LF_DEFINE_ACTION_CTOR_VOID(ActionLib, act, LOGICAL_ACTION, 1, 1, 0, 2);
+LF_DEFINE_ACTION_STRUCT_VOID(ActionLib, act, LogicalAction, 1, 1, 0, 2);
+LF_DEFINE_ACTION_CTOR_VOID(ActionLib, act, LogicalAction, ACTION_LIB_POLICY, 1, 1, 0, 2);
 #else
-LF_DEFINE_ACTION_STRUCT(ActionLib, act, LOGICAL_ACTION, 1, 1, 0, 10, int);
-LF_DEFINE_ACTION_CTOR(ActionLib, act, LOGICAL_ACTION, 1, 1, 0, 10, int);
+LF_DEFINE_ACTION_STRUCT(ActionLib, act, LogicalAction, 1, 1, 0, ACTION_LIB_MAX_PENDING, int);
+LF_DEFINE_ACTION_CTOR(ActionLib, act, LogicalAction, ACTION_LIB_POLICY, 1, 1, 0, ACTION_LIB_MAX_PENDING, int);
 #endif
 
 LF_DEFINE_STARTUP_STRUCT(ActionLib, 1, 0);
 LF_DEFINE_STARTUP_CTOR(ActionLib);
 LF_DEFINE_REACTION_STRUCT(ActionLib, reaction, 1);
-LF_DEFINE_REACTION_CTOR(ActionLib, reaction, 0);
+LF_DEFINE_REACTION_CTOR(ActionLib, reaction, 0, NULL, NULL);
 
 LF_DEFINE_SHUTDOWN_STRUCT(ActionLib, 1, 0);
 LF_DEFINE_SHUTDOWN_CTOR(ActionLib);
 LF_DEFINE_REACTION_STRUCT(ActionLib, r_shutdown, 0)
-LF_DEFINE_REACTION_CTOR(ActionLib, r_shutdown, 1)
+LF_DEFINE_REACTION_CTOR(ActionLib, r_shutdown, 1, NULL, NULL);
 
 
 typedef struct {
@@ -36,9 +49,9 @@ LF_REACTOR_CTOR_SIGNATURE(ActionLib) {
   LF_REACTOR_CTOR_PREAMBLE();
   LF_REACTOR_CTOR(ActionLib);
 
-  LF_INITIALIZE_REACTION(ActionLib, reaction);
-  LF_INITIALIZE_REACTION(ActionLib, r_shutdown);
-  LF_INITIALIZE_ACTION(ActionLib, act, MSEC(0), MSEC(0));
+  LF_INITIALIZE_REACTION(ActionLib, reaction, NEVER);
+  LF_INITIALIZE_REACTION(ActionLib, r_shutdown, NEVER);
+  LF_INITIALIZE_ACTION(ActionLib, act, MSEC(0), ACTION_LIB_MIN_SPACING);
   LF_INITIALIZE_STARTUP(ActionLib);
   LF_INITIALIZE_SHUTDOWN(ActionLib);
   LF_ACTION_REGISTER_EFFECT(self->act, self->reaction);
@@ -48,17 +61,7 @@ LF_REACTOR_CTOR_SIGNATURE(ActionLib) {
 
   self->cnt = 0;
 }
-ActionLib my_reactor;
-Environment env;
-Environment *_lf_environment = &env;
 
-void action_lib_start(interval_t duration) {
-  Environment_ctor(&env, (Reactor *)&my_reactor);
-  ActionLib_ctor(&my_reactor, NULL, &env);
-  env.scheduler->duration = duration;
-  env.assemble(&env);
-  env.start(&env);
-  Environment_free(&env);
-}
+LF_ENTRY_POINT(ActionLib, 32, 32, MSEC(100), false, false);
 
 #endif

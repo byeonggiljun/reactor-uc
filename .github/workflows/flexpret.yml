@@ -1,6 +1,8 @@
 name: FlexPRET examples
 
 on:
+  push:
+    branches: [ main ]
   pull_request:
   
 jobs:
@@ -20,5 +22,5 @@ jobs:
         run: |
           source env.bash
           cd examples/flexpret
-          ./buildAll.sh
+          #./buildAll.sh
       

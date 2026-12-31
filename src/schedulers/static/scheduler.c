@@ -2,149 +2,134 @@
 // Created by tanneberger on 11/16/24.
 //
 
-#include "reactor-uc/scheduler.h"
-#include "reactor-uc/schedulers/static/instructions.h"
+#include "reactor-uc/environment.h"
+#include "reactor-uc/logging.h"
 #include "reactor-uc/schedulers/static/scheduler.h"
 
-StaticScheduler scheduler;
-extern const inst_t **static_schedule;
-
-void *interpret(StaticScheduler *scheduler, int worker_number) {
-
-  const inst_t *current_schedule = scheduler->static_schedule;
-  Reaction *returned_reaction = NULL;
-  bool exit_loop = false;
-  size_t *pc = &scheduler->state.pc;
-
-  function_virtual_instruction_t func;
-  operand_t op1;
-  operand_t op2;
-  operand_t op3;
-  bool debug;
-
-  while (!exit_loop) {
-
-    func = current_schedule[*pc].func;
-    op1 = current_schedule[*pc].op1;
-    op2 = current_schedule[*pc].op2;
-    op3 = current_schedule[*pc].op3;
-    debug = current_schedule[*pc].debug;
-
-    // Execute the current instruction
-    func(scheduler->env->platform, worker_number, op1, op2, op3, debug, pc, &returned_reaction, &exit_loop);
-  }
-
-  return returned_reaction;
-}
-
-void StaticScheduler_run(Scheduler *untyped_self) {
-  StaticScheduler *self = (StaticScheduler *)untyped_self;
-  (void)self;
-  LF_INFO(SCHED, "Scheduler starting at " PRId64, self->state.start_time);
-  interpret(self, 1);
-}
-
-void Scheduler_do_shutdown(Scheduler *untyped_self, tag_t shutdown_tag) {
-  StaticScheduler *self = (StaticScheduler *)untyped_self;
-  LF_INFO(SCHED, "Scheduler terminating at tag %" PRId64 ":%" PRIu32, shutdown_tag.time, shutdown_tag.microstep);
-  Environment *env = self->env;
-  (void)self;
-  (void)env;
-}
-
-lf_ret_t Scheduler_schedule_at_locked(Scheduler *untyped_self, Event *event) {
-  StaticScheduler *self = (StaticScheduler *)untyped_self;
-  (void)self;
-  (void)event;
-  LF_INFO(SCHED, "schedule_at_locked called");
-  return LF_OK;
-}
-
-lf_ret_t Scheduler_schedule_at(Scheduler *untyped_self, Event *event) {
-  Environment *env = ((StaticScheduler *)untyped_self)->env;
-  StaticScheduler *self = (StaticScheduler *)untyped_self;
-  (void)env;
-  (void)event;
-  LF_INFO(SCHED, "schedule_at called");
-  for (size_t i = 0; i < self->trigger_buffers_size; i++) {
-    if (self->trigger_buffers[i].trigger == event->trigger) {
-      cb_push_back(&(self->trigger_buffers[i].buffer), event);
-      LF_DEBUG(SCHED, "Insert event into buffer %d (%p) with payload %p @ %lld. Buffered events: %d. TriggerBuffer* %p", i, &(self->trigger_buffers[i].buffer), event->payload, event->tag.time, self->trigger_buffers[i].buffer.count, &(self->trigger_buffers[i]));
+static tag_t StaticScheduler_current_tag(Scheduler* scheduler) {
+  StaticScheduler* self = (StaticScheduler*)scheduler;
+  if (scheduler->running) {
+    const inst_t* inst = &self->static_schedule[self->state.pc];
+    if (inst->opcode == EXE && inst->op3.reg != NULL) {
+      const Reactor* reactor = (const Reactor*)inst->op3.reg;
+      for (size_t i = 0; i < self->reactor_tags_size; i++) {
+        if (self->reactor_tags[i].reactor == reactor) {
+          return self->reactor_tags[i].tag;
+        }
+      }
     }
   }
-  return LF_OK;
+  return scheduler->intended_tag;
 }
 
-void StaticScheduler_acquire_and_schedule_start_tag(Scheduler *untyped_self) {
-  StaticScheduler *self = (StaticScheduler *)untyped_self;
-  (void)self;
-  LF_INFO(SCHED, "acquire_and_schedule_start_tag called");
-}
+static void StaticScheduler_run(Scheduler* scheduler) {
+  StaticScheduler* self = (StaticScheduler*)scheduler;
+  validate(self->static_schedule != NULL);
+  scheduler->running = true;
+  LF_INFO(SCHED, "Static scheduler starting at " PRINTF_TIME, self->state.start_time);
 
-void Scheduler_register_for_cleanup(Scheduler *untyped_self, Trigger *trigger) {
-  StaticScheduler *self = (StaticScheduler *)untyped_self;
-  (void)self;
-  trigger->is_registered_for_cleanup = true;
-  LF_INFO(SCHED, "Registering trigger %p for cleanup", trigger);
-}
-
-void Scheduler_request_shutdown(Scheduler *untyped_self) {
-  StaticScheduler *self = (StaticScheduler *)untyped_self;
-  Environment *env = self->env;
-  (void)self;
-  (void)env;
-  LF_INFO(SCHED, "Shutdown requested");
-}
-
-tag_t Scheduler_current_tag(Scheduler *untyped_self) { 
-  StaticScheduler *self = (StaticScheduler *)untyped_self;
-  LF_INFO(SCHED, "current_tag requested");
-  Reactor *reactor_executing = *((Reactor **)&(self->static_schedule[self->state.pc].op3));
-  for (size_t i = 0; i < self->reactor_tags_size; i++) {
-    if (self->reactor_tags[i].reactor == reactor_executing)
-      return self->reactor_tags[i].tag;
+  Reaction* returned_reaction = NULL;
+  bool stop = false;
+  size_t* pc = &self->state.pc;
+  while (!stop) {
+    const inst_t* inst = &self->static_schedule[*pc];
+    if (inst->opcode == EXE) {
+      scheduler->intended_tag = StaticScheduler_current_tag(scheduler);
+    }
+    inst->func(self->env->platform, 0, inst->op1, inst->op2, inst->op3, inst->debug, pc, &returned_reaction, &stop);
   }
-  throw("No reactor tag found.");
+  scheduler->running = false;
 }
 
-lf_ret_t Scheduler_add_to_reaction_queue(Scheduler *untyped_self, Reaction *reaction) {
-  StaticScheduler *self = (StaticScheduler *)untyped_self;
-  (void)self;
+static lf_ret_t StaticScheduler_schedule_at(Scheduler* scheduler, Event* event) {
+  StaticScheduler* self = (StaticScheduler*)scheduler;
+  // The instruction stream already includes startup and timer releases.
+  if (event->trigger->type == TRIG_STARTUP || event->trigger->type == TRIG_TIMER) {
+    return LF_OK;
+  }
+  for (size_t i = 0; i < self->trigger_buffers_size; i++) {
+    TriggerBuffer* entry = &self->trigger_buffers[i];
+    if (entry->trigger == event->trigger) {
+      if (entry->buffer.count == entry->buffer.capacity) {
+        return LF_EVENT_QUEUE_FULL;
+      }
+      cb_push_back(&entry->buffer, event);
+      return LF_OK;
+    }
+  }
+  return LF_INVALID_VALUE;
+}
+
+static void StaticScheduler_set_and_schedule_start_tag(Scheduler* scheduler, instant_t start_time) {
+  StaticScheduler* self = (StaticScheduler*)scheduler;
+  scheduler->start_time = start_time;
+  scheduler->intended_tag = (tag_t){.time = start_time, .microstep = 0};
+  self->state.start_time = start_time;
+  for (size_t i = 0; i < self->reactor_tags_size; i++) {
+    self->reactor_tags[i].tag.time += start_time;
+  }
+}
+
+static void StaticScheduler_register_for_cleanup(Scheduler* scheduler, Trigger* trigger) {
+  (void)scheduler;
+  // The schedule resets port presence and explicitly cleans up delayed connections.
+  if (trigger->type != TRIG_INPUT && trigger->type != TRIG_OUTPUT) {
+    trigger->is_registered_for_cleanup = true;
+  }
+}
+
+static lf_ret_t StaticScheduler_add_to_reaction_queue(Scheduler* scheduler, Reaction* reaction) {
+  (void)scheduler;
   (void)reaction;
-  LF_INFO(SCHED, "add_to_reaction_queue requested");
   return LF_OK;
 }
 
-void StaticScheduler_ctor(StaticScheduler *self, Environment *env) {
-  self->env = env;
-
-  self->state.pc = 0LL;
-  self->state.start_time = 0LL;
-  self->state.timeout = FOREVER;
-  self->state.num_progress_index = 1;
-  self->state.time_offset = 0LL;
-  self->state.offset_inc = 0LL;
-  self->state.zero = 0ULL;
-  self->state.one = 1ULL;
-  self->state.progress_index = 0LL;
-  self->state.return_addr = 0LL;
-  self->state.binary_sema = 0LL;
-  self->state.temp0 = 0LL;
-  self->state.temp1 = 0LL;
-
-  self->super.run = StaticScheduler_run;
-  self->super.do_shutdown = Scheduler_do_shutdown;
-  self->super.schedule_at = Scheduler_schedule_at; // FIXME: Expect runtime exception.
-  self->super.schedule_at_locked = Scheduler_schedule_at_locked;
-  self->super.register_for_cleanup = Scheduler_register_for_cleanup;
-  self->super.request_shutdown = Scheduler_request_shutdown;
-  self->super.acquire_and_schedule_start_tag = StaticScheduler_acquire_and_schedule_start_tag;
-  self->super.current_tag = Scheduler_current_tag;
-  self->super.add_to_reaction_queue = Scheduler_add_to_reaction_queue;
+static void StaticScheduler_prepare_timestep(Scheduler* scheduler, tag_t tag) {
+  (void)scheduler;
+  (void)tag;
 }
 
-Scheduler *Scheduler_new(Environment *env) {
-  printf("scheduler pointer: %p", &scheduler);
-  StaticScheduler_ctor(&scheduler, env);
-  return (Scheduler *)&scheduler;
+static void StaticScheduler_request_shutdown(Scheduler* scheduler, tag_t tag, bool overwrite) {
+  (void)scheduler;
+  (void)tag;
+  (void)overwrite;
+  LF_DEBUG(SCHED, "Shutdown is handled by the static schedule");
+}
+
+static lf_ret_t StaticScheduler_cancel_event(Scheduler* scheduler, Trigger* trigger, instant_t time) {
+  (void)scheduler;
+  (void)trigger;
+  (void)time;
+  return LF_EVENT_NOT_FOUND;
+}
+
+static lf_ret_t StaticScheduler_replace_event_payload(Scheduler* scheduler, Trigger* trigger, instant_t time,
+                                                      const void* value) {
+  (void)value;
+  return StaticScheduler_cancel_event(scheduler, trigger, time);
+}
+
+void StaticScheduler_ctor(StaticScheduler* self, Environment* env, interval_t duration, bool keep_alive) {
+  *self = (StaticScheduler){
+      .super =
+          {
+              .track_output_presence = true,
+              .start_time = NEVER,
+              .duration = duration,
+              .keep_alive = keep_alive,
+              .intended_tag = NEVER_TAG,
+              .run = StaticScheduler_run,
+              .schedule_at = StaticScheduler_schedule_at,
+              .register_for_cleanup = StaticScheduler_register_for_cleanup,
+              .request_shutdown = StaticScheduler_request_shutdown,
+              .set_and_schedule_start_tag = StaticScheduler_set_and_schedule_start_tag,
+              .current_tag = StaticScheduler_current_tag,
+              .add_to_reaction_queue = StaticScheduler_add_to_reaction_queue,
+              .prepare_timestep = StaticScheduler_prepare_timestep,
+              .cancel_event = StaticScheduler_cancel_event,
+              .replace_event_payload = StaticScheduler_replace_event_payload,
+          },
+      .env = env,
+      .state = {.timeout = FOREVER, .num_progress_index = 1, .one = 1},
+  };
 }

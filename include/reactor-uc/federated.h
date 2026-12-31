@@ -8,69 +8,136 @@
 typedef struct FederatedConnectionBundle FederatedConnectionBundle;
 typedef struct FederatedOutputConnection FederatedOutputConnection;
 typedef struct FederatedInputConnection FederatedInputConnection;
+typedef struct FederatedFlushReactor FederatedFlushReactor;
 typedef struct NetworkChannel NetworkChannel;
 
-// returns how many bytes of the buffer were used by the serialized string
-typedef ssize_t (*serialize_hook)(const void *user_struct, size_t user_struct_size, unsigned char *msg_buffer);
+/**
+ * @brief A function type for serializers that takes port values and serializes them into a message buffer.
+ *
+ * The default implementation is a raw memcpy, but this can be overridden with a custom implementation,
+ * or with protobufs.
+ *
+ * @param user_struct A pointer to the port value to serialize
+ * @param user_struct_size The size of the port value to serialize
+ * @param msg_buffer A pointer to the buffer to write the serialized message to
+ * @return The size of the serialized message
+ */
+typedef int (*serialize_hook)(const void* user_struct, size_t user_struct_size, unsigned char* msg_buffer);
 
-// returns if the deserialization was successful
-typedef lf_ret_t (*deserialize_hook)(void *user_struct, const unsigned char *msg_buffer, size_t msg_size);
+/**
+ * @brief A function type for deserializers that takes a message buffer and deserializes them to a port value.
+ *
+ * The default implementation is a raw memcpy, but this can be overridden with a custom implementation,
+ * or with protobufs.
+ *
+ * The message comes from the network, so its size must not be trusted: a deserializer must never write more
+ * than user_struct_size bytes into user_struct.
+ *
+ * @param user_struct A pointer to the port value into which the message should be deserialized. NULL for ports of
+ * type void.
+ * @param user_struct_size The size of the port value (0 for ports of type void)
+ * @param msg_buffer A pointer to the buffer with the serialized message
+ * @param msg_size The size of the serialized message
+ * @return Whether the deserialization was successful
+ */
+typedef lf_ret_t (*deserialize_hook)(void* user_struct, size_t user_struct_size, const unsigned char* msg_buffer,
+                                     size_t msg_size);
 
-// Wrapping all connections going both ways between this federated and
-// another federated of.
+/**
+ * @brief A FederatedConnectionBundle is a collection of input and output connections to a single other federate.
+ *
+ * These connections are all multiplexed onto a single NetworkChannel. The bundle also contains the pointers to
+ * the serializers and deserializers for each connection.
+ */
 struct FederatedConnectionBundle {
-  Reactor *parent;             // Pointer to the federate
-  NetworkChannel *net_channel; // Pointer to the network super doing the actual I/O
+  Reactor* parent;             // Pointer to the federate
+  NetworkChannel* net_channel; // Pointer to the network super doing the actual I/O
   // Pointer to an array of input connections which should live in the derived struct.
-  FederatedInputConnection **inputs;
-  deserialize_hook *deserialize_hooks;
+  FederatedInputConnection** inputs;
+  deserialize_hook* deserialize_hooks;
   size_t inputs_size;
 
   // Pointer to an array of output connections which should live in the derived struct.
-  FederatedOutputConnection **outputs;
-  serialize_hook *serialize_hooks;
+  FederateMessage send_msg;
+  FederatedOutputConnection** outputs;
+  serialize_hook* serialize_hooks;
   size_t outputs_size;
-  bool server; // Does this federate work as server or client
+  bool server;  // Does this federate work as server or client
+  size_t index; // Index of this FederatedConnectionBundle in the Environment's net_bundles array
 };
 
-void FederatedConnectionBundle_ctor(FederatedConnectionBundle *self, Reactor *parent, NetworkChannel *net_channel,
-                                    FederatedInputConnection **inputs, deserialize_hook *deserialize_hooks,
-                                    size_t inputs_size, FederatedOutputConnection **outputs,
-                                    serialize_hook *serialize_hooks, size_t outputs_size);
+void FederatedConnectionBundle_ctor(FederatedConnectionBundle* self, Reactor* parent, NetworkChannel* net_channel,
+                                    FederatedInputConnection** inputs, deserialize_hook* deserialize_hooks,
+                                    size_t inputs_size, FederatedOutputConnection** outputs,
+                                    serialize_hook* serialize_hooks, size_t outputs_size, size_t index);
+/**
+ * @brief This reactor is part of the FederatedOutputConnection and has the purpose of flushing and sending
+ * the value transmitted by the last downstream port/reaction.
+ */
+struct FederatedFlushReactor {
+  Reactor super;
+  Port input_port;
+  Reaction flush_reaction;
+  Trigger* flush_triggers;
+  Reaction* reaction_array;
+};
 
-// A single output connection from this federate. Might connect to several
-// downstream ports, but all of them must be in the same federate
+/**
+ * @brief Instantiates the FederatedFlushReactor object by initializing the reaction, input port, and reactor.
+ */
+void FederatedFlushReactor_ctor(FederatedFlushReactor* self, Reactor* parent, void* payload_buf, size_t payload_size,
+                                FederatedOutputConnection* connection);
+
+/**
+ * @brief A single output connection from this federate to another federate.
+ *
+ * This connection has a single upstream output port in the current federate, but might be connected to multiple
+ * input ports in the downstream federate. But all input ports must be in the same federate.
+ *
+ */
 struct FederatedOutputConnection {
-  Connection super;                  // Inherits from Connection, it wastes some memory but makes for a nicer arch
-  FederatedConnectionBundle *bundle; // A pointer to the super it is within
-  EventPayloadPool payload_pool;     // Output buffer
-  void *staged_payload_ptr;
+  Connection super; // Inherits from Connection, it wastes some memory but makes for a nicer architecture.
+  FederatedConnectionBundle* bundle; // A pointer to the super it is within
   int conn_id;
+  FederatedFlushReactor flush_reactor;
 };
 
-void FederatedConnectionBundle_validate(FederatedConnectionBundle *bundle);
+void FederatedConnectionBundle_validate(FederatedConnectionBundle* bundle);
 
-void FederatedConnectionBundle_connect_to_peers(FederatedConnectionBundle **bundles, size_t bundles_size);
+void FederatedOutputConnection_ctor(FederatedOutputConnection* self, Reactor* parent, FederatedConnectionBundle* bundle,
+                                    int conn_id, void* payload_buf, size_t payload_size);
 
-void FederatedOutputConnection_ctor(FederatedOutputConnection *self, Reactor *parent, FederatedConnectionBundle *bundle,
-                                    int conn_id, void *payload_buf, bool *payload_used_buf, size_t payload_size,
-                                    size_t payload_buf_capacity);
-
-// A single input connection to this federate. Has a single upstream port
+/**
+ * @brief A single input connection coming from another federate.
+ *
+ * This connection has a single upstream output port in the other federate, but might be connected to multiple input
+ * ports in the current federate.
+ *
+ */
 struct FederatedInputConnection {
   Connection super;
-  interval_t delay; // The delay of this connection
-  ConnectionType type;
+  MUTEX_T mutex;
+  interval_t delay;     // The amount of delay on this connection
+  ConnectionType type;  // Whether this is a logical or physical connection
   tag_t last_known_tag; // The latest tag this input is known at.
-  instant_t safe_to_assume_absent;
+  // The tag most recently handed to a LATE message on this connection. A message
+  // whose tag is already in the past is rescheduled onto the current tag plus
+  // one microstep. Several arriving within one tag would all get the same
+  // fallback tag, and an input port may be set only once per tag.
+  tag_t last_fallback_tag;
+  instant_t max_wait; // The maximum time we are willing to wait for this input to become known at any given tag.
   EventPayloadPool payload_pool;
   int conn_id;
-  void (*schedule)(FederatedInputConnection *self, TaggedMessage *msg);
+  /**
+   * @brief Schedule a received message on this input connection
+   *
+   * This is called by the network channel when a message is received.
+   */
+  void (*schedule)(FederatedInputConnection* self, TaggedMessage* msg);
 };
 
-void FederatedInputConnection_ctor(FederatedInputConnection *self, Reactor *parent, interval_t delay,
-                                   ConnectionType type, Port **downstreams, size_t downstreams_size, void *payload_buf,
-                                   bool *payload_used_buf, size_t payload_size, size_t payload_buf_capacity);
+void FederatedInputConnection_ctor(FederatedInputConnection* self, Reactor* parent, interval_t delay, bool is_physical,
+                                   interval_t max_wait, Port** downstreams, size_t downstreams_size, void* payload_buf,
+                                   bool* payload_used_buf, size_t payload_size, size_t payload_buf_capacity);
 
-void Federated_distribute_start_tag(Environment *env, instant_t start_time);
 #endif

@@ -1,35 +1,62 @@
 #include "reactor-uc/event.h"
 
-lf_ret_t EventPayloadPool_free(EventPayloadPool *self, void *payload) {
+static lf_ret_t EventPayloadPool_free(EventPayloadPool* self, void* payload) {
+  MUTEX_LOCK(self->mutex);
+  if (self->capacity == 0) {
+    MUTEX_UNLOCK(self->mutex);
+    return LF_OK;
+  }
   for (size_t i = 0; i < self->capacity; i++) {
-    if (&self->buffer[i * self->size] == payload) {
+    if (&self->buffer[i * self->payload_size] == payload) {
       self->used[i] = false;
+      MUTEX_UNLOCK(self->mutex);
       return LF_OK;
     }
   }
+  MUTEX_UNLOCK(self->mutex);
   return LF_INVALID_VALUE;
 }
 
-lf_ret_t EventPayloadPool_allocate(EventPayloadPool *self, void **payload) {
+static lf_ret_t EventPayloadPool_allocate(EventPayloadPool* self, void** payload) {
+  MUTEX_LOCK(self->mutex);
   if (self->capacity == 0) {
-    return LF_NO_MEM;
+    MUTEX_UNLOCK(self->mutex);
+    *payload = NULL;
+    return LF_OK;
   }
-
-  for (size_t i = 0; i < self->capacity; i++) {
+  for (size_t i = self->reserved; i < self->capacity; i++) {
     if (!self->used[i]) {
       self->used[i] = true;
-      *payload = &self->buffer[i * self->size];
+      *payload = &self->buffer[i * self->payload_size];
+      MUTEX_UNLOCK(self->mutex);
       return LF_OK;
     }
   }
-  return LF_NO_MEM;
+  MUTEX_UNLOCK(self->mutex);
+  return LF_VALUE_BUFFER_FULL;
 }
 
-void EventPayloadPool_ctor(EventPayloadPool *self, char *buffer, bool *used, size_t size, size_t capacity) {
+static lf_ret_t EventPayloadPool_allocate_reserved(EventPayloadPool* self, void** payload) {
+  MUTEX_LOCK(self->mutex);
+  for (size_t i = 0; i < self->reserved; i++) {
+    if (!self->used[i]) {
+      self->used[i] = true;
+      *payload = &self->buffer[i * self->payload_size];
+      MUTEX_UNLOCK(self->mutex);
+      return LF_OK;
+    }
+  }
+  MUTEX_UNLOCK(self->mutex);
+  return LF_VALUE_BUFFER_FULL;
+}
+
+void EventPayloadPool_ctor(EventPayloadPool* self, char* buffer, bool* used, size_t element_size, size_t capacity,
+                           size_t reserved) {
   self->buffer = buffer;
   self->used = used;
   self->capacity = capacity;
-  self->size = size;
+  self->payload_size = element_size;
+  self->reserved = reserved;
 
   if (self->used != NULL) {
     for (size_t i = 0; i < capacity; i++) {
@@ -38,5 +65,7 @@ void EventPayloadPool_ctor(EventPayloadPool *self, char *buffer, bool *used, siz
   }
 
   self->allocate = EventPayloadPool_allocate;
+  self->allocate_reserved = EventPayloadPool_allocate_reserved;
   self->free = EventPayloadPool_free;
+  Mutex_ctor(&self->mutex.super);
 }

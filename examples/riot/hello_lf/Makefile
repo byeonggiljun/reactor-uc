@@ -5,11 +5,11 @@ LF_MAIN ?= HelloLF
 
 # Enable reactor-uc features
 # CFLAGS += -DNETWORK_CHANNEL_TCP_POSIX
-# CFLAGS += -DNETWORK_CHANNEL_COAP_RIOT
+# CFLAGS += -DNETWORK_CHANNEL_COAP
 
 # Execute the LF compiler if build target is "all"
 ifeq ($(firstword $(MAKECMDGOALS)),all)
-  _ :=  $(shell $(REACTOR_UC_PATH)/lfc/bin/lfc-dev src/$(LF_MAIN).lf)
+  _ :=  $(shell $(REACTOR_UC_PATH)/ulf/bin/ulfc-dev src/$(LF_MAIN).ulf)
 endif
 
 # ---- RIOT specific configuration ----

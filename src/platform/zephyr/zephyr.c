@@ -4,67 +4,70 @@
 #include <stdbool.h>
 #include <string.h>
 
-#include "zephyr/sys/time_units.h"
 #include <zephyr/fatal_types.h>
+
+// Make sure k_timeout_t (passed to k_sleep and k_sem_take) stores ticks as uint64 (default: true),
+// otherwise the maximum timeout time is too low at high tick rates:
+// ~5 days at 10k, ~12 hours at 100k, ~71 minutes at 1M ticks per second
+#ifndef CONFIG_TIMEOUT_64BIT
+#error "CONFIG_TIMEOUT_64BIT required"
+#endif
 
 static PlatformZephyr platform;
 
-void Platform_vprintf(const char *fmt, va_list args) { vprintk(fmt, args); }
+void Platform_vprintf(const char* fmt, va_list args) { vprintk(fmt, args); }
 
 // Catch kernel panics from Zephyr
-void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf *esf) {
+void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf* esf) {
   (void)esf;
   LF_ERR(PLATFORM, "Zephyr kernel panic reason=%d", reason);
   throw("Zephyr kernel panic");
 }
 
-lf_ret_t PlatformZephyr_initialize(Platform *self) {
-  int ret = k_sem_init(&((PlatformZephyr *)self)->sem, 0, 1);
-  if (ret == 0) {
-    return LF_OK;
-  } else {
-    LF_ERR(PLATFORM, "Failed to initialize semaphore");
-    return LF_ERR;
-  }
+instant_t PlatformZephyr_get_physical_time(Platform* super) {
+  (void)super;
+#ifdef CONFIG_TIMER_HAS_64BIT_CYCLE_COUNTER
+  // use high resolution 64-bit hardware counter if available
+  return NSEC(k_cyc_to_ns_floor64(k_cycle_get_64()));
+#else
+  // fallback to kernel ticks (less resolution)
+  return NSEC(k_ticks_to_ns_floor64(k_uptime_ticks()));
+#endif
 }
 
-// TODO: k_uptime_get has msec-level accuracy. It can be worth investigating other kernel APIs.
-instant_t PlatformZephyr_get_physical_time(Platform *self) {
-  (void)self;
-  return k_uptime_get() * MSEC(1);
-}
-
-// TODO: We can only sleep for a maximum of 2^31-1 microseconds. Investigate if we can sleep for longer.
-lf_ret_t PlatformZephyr_wait_for(Platform *self, interval_t duration) {
-  (void)self;
+// The sleep time resolution depends on the kernel tick rate (CONFIG_SYS_CLOCK_TICKS_PER_SEC).
+// A sleep time shorter than the time per tick will be rounded to the next tick.
+// It defaults to 10000 for CONFIG_TICKLESS_KERNEL (default: true) -> 100us per tick
+// or 100 for non-tickless kernel (or CONFIG_QEMU_TARGET, CONFIG_SOC_POSIX) -> 10ms per tick.
+lf_ret_t PlatformZephyr_wait_for(Platform* super, interval_t duration) {
+  (void)super;
   if (duration <= 0)
     return LF_OK;
-  int32_t sleep_duration_usec = duration / 1000;
-  LF_DEBUG(PLATFORM, "Waiting duration %d usec", sleep_duration_usec);
-  k_usleep(sleep_duration_usec);
+  LF_DEBUG(PLATFORM, "Waiting duration " PRINTF_TIME " nsec", duration);
+
+  int32_t ms_remaining = k_sleep(K_NSEC(duration));
+  while (ms_remaining > 0) { // only if awoken early (should not happen)
+    ms_remaining = k_sleep(K_MSEC(ms_remaining));
+  }
   return LF_OK;
 }
 
-lf_ret_t PlatformZephyr_wait_until(Platform *self, instant_t wakeup_time) {
-  LF_DEBUG(PLATFORM, "Waiting until %" PRId64, wakeup_time);
-  interval_t sleep_duration = wakeup_time - self->get_physical_time(self);
-  return PlatformZephyr_wait_for(self, sleep_duration);
+lf_ret_t PlatformZephyr_wait_until(Platform* super, instant_t wakeup_time) {
+  LF_DEBUG(PLATFORM, "Waiting until " PRINTF_TIME, wakeup_time);
+  interval_t sleep_duration = wakeup_time - super->get_physical_time(super);
+  return PlatformZephyr_wait_for(super, sleep_duration);
 }
 
-lf_ret_t PlatformZephyr_wait_until_interruptible(Platform *self, instant_t wakeup_time) {
-  PlatformZephyr *p = (PlatformZephyr *)self;
-  LF_DEBUG(PLATFORM, "Wait until interruptible %" PRId64, wakeup_time);
-  interval_t sleep_duration = wakeup_time - self->get_physical_time(self);
-  LF_DEBUG(PLATFORM, "Wait until interruptible for %" PRId64, wakeup_time);
+lf_ret_t PlatformZephyr_wait_until_interruptible(Platform* super, instant_t wakeup_time) {
+  PlatformZephyr* self = (PlatformZephyr*)super;
+  LF_DEBUG(PLATFORM, "Wait until interruptible " PRINTF_TIME, wakeup_time);
+  interval_t sleep_duration = wakeup_time - super->get_physical_time(super);
+  LF_DEBUG(PLATFORM, "Wait until interruptible for " PRINTF_TIME, wakeup_time);
   if (sleep_duration < 0) {
     return LF_OK;
   }
 
-  k_sem_reset(&p->sem);
-
-  self->leave_critical_section(self);
-  int ret = k_sem_take(&p->sem, K_NSEC(sleep_duration));
-  self->enter_critical_section(self);
+  int ret = k_sem_take(&self->sem, K_NSEC(sleep_duration));
 
   if (ret == 0) {
     LF_DEBUG(PLATFORM, "Wait until interrupted");
@@ -79,32 +82,42 @@ lf_ret_t PlatformZephyr_wait_until_interruptible(Platform *self, instant_t wakeu
   }
 }
 
-void PlatformZephyr_leave_critical_section(Platform *self) {
-  PlatformZephyr *p = (PlatformZephyr *)self;
-  LF_DEBUG(PLATFORM, "Leave critical section");
-  irq_unlock(p->irq_mask);
-}
-
-void PlatformZephyr_enter_critical_section(Platform *self) {
-  PlatformZephyr *p = (PlatformZephyr *)self;
-  LF_DEBUG(PLATFORM, "Enter critical section");
-  p->irq_mask = irq_lock();
-}
-
-void PlatformZephyr_new_async_event(Platform *self) {
+void PlatformZephyr_notify(Platform* super) {
+  PlatformZephyr* self = (PlatformZephyr*)super;
   LF_DEBUG(PLATFORM, "New async event");
-  k_sem_give(&((PlatformZephyr *)self)->sem);
+  k_sem_give(&self->sem);
 }
 
-void Platform_ctor(Platform *self) {
-  self->enter_critical_section = PlatformZephyr_enter_critical_section;
-  self->leave_critical_section = PlatformZephyr_leave_critical_section;
-  self->get_physical_time = PlatformZephyr_get_physical_time;
-  self->wait_until = PlatformZephyr_wait_until;
-  self->wait_for = PlatformZephyr_wait_for;
-  self->initialize = PlatformZephyr_initialize;
-  self->wait_until_interruptible = PlatformZephyr_wait_until_interruptible;
-  self->new_async_event = PlatformZephyr_new_async_event;
+void Platform_ctor(Platform* super) {
+  PlatformZephyr* self = (PlatformZephyr*)super;
+  super->get_physical_time = PlatformZephyr_get_physical_time;
+  super->wait_until = PlatformZephyr_wait_until;
+  super->wait_for = PlatformZephyr_wait_for;
+  super->wait_until_interruptible = PlatformZephyr_wait_until_interruptible;
+  super->notify = PlatformZephyr_notify;
+  // Initialize semaphore with initial count 0 and limit 1.
+  int ret = k_sem_init(&self->sem, 0, 1);
+  if (ret != 0) {
+    LF_ERR(PLATFORM, "Failed to initialize semaphore");
+    validate(false);
+  }
 }
 
-Platform *Platform_new(void) { return (Platform *)&platform; }
+Platform* Platform_new() { return &platform.super; }
+
+void MutexZephyr_lock(Mutex* super) {
+  MutexZephyr* self = (MutexZephyr*)super;
+  validaten(k_mutex_lock(&self->mutex, K_FOREVER));
+}
+
+void MutexZephyr_unlock(Mutex* super) {
+  MutexZephyr* self = (MutexZephyr*)super;
+  validaten(k_mutex_unlock(&self->mutex));
+}
+
+void Mutex_ctor(Mutex* super) {
+  MutexZephyr* self = (MutexZephyr*)super;
+  super->lock = MutexZephyr_lock;
+  super->unlock = MutexZephyr_unlock;
+  validaten(k_mutex_init(&self->mutex));
+}

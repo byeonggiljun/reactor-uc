@@ -13,15 +13,15 @@
 #define ANSI_COLOR_CYAN "\x1b[36m"
 #define ANSI_COLOR_RESET "\x1b[0m"
 
-void log_printf(const char *fmt, ...) {
+void log_printf(const char* fmt, ...) {
   va_list args;
   va_start(args, fmt);
   Platform_vprintf(fmt, args);
   va_end(args);
 }
 
-void log_message(int level, const char *module, const char *fmt, ...) {
-  const char *level_str;
+void log_message(int level, const char* module, const char* fmt, ...) {
+  const char* level_str;
   switch (level) {
   case LF_LOG_LEVEL_ERROR:
     level_str = "ERROR";
@@ -65,9 +65,10 @@ void log_message(int level, const char *module, const char *fmt, ...) {
 #if LF_TIMESTAMP_LOGS == 1
   instant_t timestamp = 0;
   if (_lf_environment) {
-    timestamp = _lf_environment->get_elapsed_physical_time(_lf_environment);
+    timestamp = _lf_environment->platform->get_physical_time(_lf_environment->platform);
   }
-  log_printf("%" PRId64 " [%s] [%s] ", timestamp, level_str, module);
+  log_printf("(" PRINTF_TIME ") [%s] [%s] ", timestamp, level_str, module);
+
 #else
 
   log_printf("[%s] [%s] ", level_str, module);
@@ -77,6 +78,12 @@ void log_message(int level, const char *module, const char *fmt, ...) {
 #if LF_COLORIZE_LOGS == 1
   log_printf(ANSI_COLOR_RESET);
 #endif
+
+#if defined LF_LOG_CARRIAGE_RETURN
+  log_printf("\r\n");
+#else
   log_printf("\n");
+#endif
+
   va_end(args);
 }

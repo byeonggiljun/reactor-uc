@@ -1,8 +1,8 @@
 #ifndef SCHEDULER_STATIC_FUNCTION_H
 #define SCHEDULER_STATIC_FUNCTION_H
 
-#include "reactor-uc/reaction.h"
 #include "reactor-uc/platform.h"
+#include "reactor-uc/reaction.h"
 
 typedef enum {
   ADD,
@@ -20,6 +20,7 @@ typedef enum {
   STP,
   WLT,
   WU,
+  CLEAR_FLAG,
 } opcode_t;
 
 /**
@@ -39,16 +40,17 @@ typedef uint64_t imm_t;
  *
  */
 typedef union {
-  reg_t *reg;
+  reg_t* reg;
+  bool* flag;
   imm_t imm;
 } operand_t;
 
 /**
  * @brief Virtual instruction function pointer
  */
-typedef void (*function_virtual_instruction_t)(Platform *platform, size_t worker_number, operand_t op1, operand_t op2,
-                                               operand_t op3, bool debug, size_t *program_counter,
-                                               Reaction **returned_reaction, bool *exit_loop);
+typedef void (*function_virtual_instruction_t)(Platform* platform, size_t worker_number, operand_t op1, operand_t op2,
+                                               operand_t op3, bool debug, size_t* program_counter,
+                                               Reaction** returned_reaction, bool* exit_loop);
 
 /**
  * @brief This struct represents a PRET VM instruction for C platforms.
@@ -68,33 +70,36 @@ typedef struct inst_t {
 /**
  * @brief Wrapper function for peeking a priority queue.
  */
-void push_pop_peek_pqueue(void *self);
+void push_pop_peek_pqueue(void* self);
 
-void execute_inst_ADD(Platform *platform, size_t worker_number, operand_t op1, operand_t op2, operand_t op3, bool debug,
-                      size_t *program_counter, Reaction **returned_reaction, bool *exit_loop);
-void execute_inst_ADDI(Platform *platform, size_t worker_number, operand_t op1, operand_t op2, operand_t op3,
-                       bool debug, size_t *program_counter, Reaction **returned_reaction, bool *exit_loop);
-void execute_inst_BEQ(Platform *platform, size_t worker_number, operand_t op1, operand_t op2, operand_t op3, bool debug,
-                      size_t *program_counter, Reaction **returned_reaction, bool *exit_loop);
-void execute_inst_BGE(Platform *platform, size_t worker_number, operand_t op1, operand_t op2, operand_t op3, bool debug,
-                      size_t *program_counter, Reaction **returned_reaction, bool *exit_loop);
-void execute_inst_BLT(Platform *platform, size_t worker_number, operand_t op1, operand_t op2, operand_t op3, bool debug,
-                      size_t *program_counter, Reaction **returned_reaction, bool *exit_loop);
-void execute_inst_BNE(Platform *platform, size_t worker_number, operand_t op1, operand_t op2, operand_t op3, bool debug,
-                      size_t *program_counter, Reaction **returned_reaction, bool *exit_loop);
-void execute_inst_DU(Platform *platform, size_t worker_number, operand_t op1, operand_t op2, operand_t op3, bool debug,
-                     size_t *program_counter, Reaction **returned_reaction, bool *exit_loop);
-void execute_inst_EXE(Platform *platform, size_t worker_number, operand_t op1, operand_t op2, operand_t op3, bool debug,
-                      size_t *program_counter, Reaction **returned_reaction, bool *exit_loop);
-void execute_inst_WLT(Platform *platform, size_t worker_number, operand_t op1, operand_t op2, operand_t op3, bool debug,
-                      size_t *program_counter, Reaction **returned_reaction, bool *exit_loop);
-void execute_inst_WU(Platform *platform, size_t worker_number, operand_t op1, operand_t op2, operand_t op3, bool debug,
-                     size_t *program_counter, Reaction **returned_reaction, bool *exit_loop);
-void execute_inst_JAL(Platform *platform, size_t worker_number, operand_t op1, operand_t op2, operand_t op3, bool debug,
-                      size_t *program_counter, Reaction **returned_reaction, bool *exit_loop);
-void execute_inst_JALR(Platform *platform, size_t worker_number, operand_t op1, operand_t op2, operand_t op3,
-                       bool debug, size_t *program_counter, Reaction **returned_reaction, bool *exit_loop);
-void execute_inst_STP(Platform *platform, size_t worker_number, operand_t op1, operand_t op2, operand_t op3, bool debug,
-                      size_t *program_counter, Reaction **returned_reaction, bool *exit_loop);
+void execute_inst_ADD(Platform* platform, size_t worker_number, operand_t op1, operand_t op2, operand_t op3, bool debug,
+                      size_t* program_counter, Reaction** returned_reaction, bool* exit_loop);
+void execute_inst_ADDI(Platform* platform, size_t worker_number, operand_t op1, operand_t op2, operand_t op3,
+                       bool debug, size_t* program_counter, Reaction** returned_reaction, bool* exit_loop);
+void execute_inst_BEQ(Platform* platform, size_t worker_number, operand_t op1, operand_t op2, operand_t op3, bool debug,
+                      size_t* program_counter, Reaction** returned_reaction, bool* exit_loop);
+void execute_inst_BGE(Platform* platform, size_t worker_number, operand_t op1, operand_t op2, operand_t op3, bool debug,
+                      size_t* program_counter, Reaction** returned_reaction, bool* exit_loop);
+void execute_inst_BLT(Platform* platform, size_t worker_number, operand_t op1, operand_t op2, operand_t op3, bool debug,
+                      size_t* program_counter, Reaction** returned_reaction, bool* exit_loop);
+void execute_inst_BNE(Platform* platform, size_t worker_number, operand_t op1, operand_t op2, operand_t op3, bool debug,
+                      size_t* program_counter, Reaction** returned_reaction, bool* exit_loop);
+void execute_inst_DU(Platform* platform, size_t worker_number, operand_t op1, operand_t op2, operand_t op3, bool debug,
+                     size_t* program_counter, Reaction** returned_reaction, bool* exit_loop);
+void execute_inst_EXE(Platform* platform, size_t worker_number, operand_t op1, operand_t op2, operand_t op3, bool debug,
+                      size_t* program_counter, Reaction** returned_reaction, bool* exit_loop);
+void execute_inst_WLT(Platform* platform, size_t worker_number, operand_t op1, operand_t op2, operand_t op3, bool debug,
+                      size_t* program_counter, Reaction** returned_reaction, bool* exit_loop);
+void execute_inst_WU(Platform* platform, size_t worker_number, operand_t op1, operand_t op2, operand_t op3, bool debug,
+                     size_t* program_counter, Reaction** returned_reaction, bool* exit_loop);
+void execute_inst_JAL(Platform* platform, size_t worker_number, operand_t op1, operand_t op2, operand_t op3, bool debug,
+                      size_t* program_counter, Reaction** returned_reaction, bool* exit_loop);
+void execute_inst_JALR(Platform* platform, size_t worker_number, operand_t op1, operand_t op2, operand_t op3,
+                       bool debug, size_t* program_counter, Reaction** returned_reaction, bool* exit_loop);
+void execute_inst_STP(Platform* platform, size_t worker_number, operand_t op1, operand_t op2, operand_t op3, bool debug,
+                      size_t* program_counter, Reaction** returned_reaction, bool* exit_loop);
+
+void execute_inst_CLEAR_FLAG(Platform* platform, size_t worker_number, operand_t op1, operand_t op2, operand_t op3,
+                             bool debug, size_t* program_counter, Reaction** returned_reaction, bool* exit_loop);
 
 #endif

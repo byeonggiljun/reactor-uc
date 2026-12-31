@@ -1,126 +1,155 @@
-# reactor-uc
+# micro-LF
 
-`reactor-uc` is a task scheduling runtime implementing the reactor
-model-of-computation target at embedded and resource-constrained systems.
+![banner](./doc/assets/header.svg)
+
+**Documentation:** <https://micro-lf.org/>
+
+---
+
+`reactor-uc` is the embedded runtime for [micro-LF](https://micro-lf.org/), bringing the reactor model of computation to microcontrollers and resource-constrained systems. It is built on [Lingua Franca](https://lf-lang.org), a coordination language for deterministic concurrent systems.
+
+Programs written in Lingua Franca compile to C and run on `reactor-uc`, giving you deterministic scheduling, pre-allocated memory (no heap allocation at runtime), and the ability to distribute work across multiple nodes through federated execution.
+
+
+For more background on reactor-oriented programming see the [Lingua Franca Handbook](https://www.lf-lang.org/docs/). For `reactor-uc`-specific docs see [micro-lf.org](https://micro-lf.org/).
+
+---
 
 ## Getting started
 
-NB: reactor-uc is still work-in-progress and sevearal reactor features are not supported
-yet. Moreover, the runtime has not been thoroughly tested so if you find any bugs or issues, please report them.
+### Requirements
 
+- CMake and Make
+- A C compiler (GCC or Clang)
+- Java 17 (for the compiler)
+- Linux or macOS
+- Additional requirements depend on the target platform
 
-Initialize submodules
+### Clone the repository
 
-```shell
-git submodule update --init
+```sh
+git clone https://github.com/lf-lang/reactor-uc.git --recursive
+cd reactor-uc
+export REACTOR_UC_PATH=$(pwd)
 ```
 
-Setup the environment
+### Hello World (native)
 
-```shell
-source env.bash # or env.zsh or env.fish 
+The quickest way to try things out is to run a program natively on your development machine:
+
+```sh
+cat > HelloWorld.ulf << EOF
+@platform("native")
+main reactor {
+  reaction(startup) {=
+    printf("Hello World!\n");
+  =}
+}
+EOF
+./ulf/bin/ulfc-dev HelloWorld.ulf
+bin/HelloWorld
 ```
 
-Compile and run unit tests:
+---
 
-```shell
-make test
+## Supported platforms
+
+<table>
+<tr>
+  <td align="center" width="150">
+    <a href="https://micro-lf.org/platforms/zephyr/">
+      <img src="https://micro-lf.org/assets/logos/zephyr.svg" height="60" alt="Zephyr"><br>
+      Zephyr
+    </a><br>
+    <a href="https://github.com/lf-lang/ulf-zephyr-template/">template</a>
+  </td>
+  <td align="center" width="150">
+    <a href="https://micro-lf.org/platforms/riot/">
+      <img src="https://micro-lf.org/assets/logos/RIOT.png" height="60" alt="RIOT"><br>
+      RIOT
+    </a><br>
+    <a href="https://github.com/lf-lang/ulf-riot-template/">template</a>
+  </td>
+  <td align="center" width="150">
+    <a href="https://micro-lf.org/platforms/freertos/">
+      <img src="https://micro-lf.org/assets/logos/freertos.svg" height="60" alt="FreeRTOS"><br>
+      FreeRTOS
+    </a>
+    <a href="https://github.com/lf-lang/ulf-freertos-template/">template</a>
+  </td>
+  <td align="center" width="150">
+    <a href="https://micro-lf.org/platforms/pico/">
+      <img src="https://micro-lf.org/assets/logos/pico.svg" height="60" alt="Raspberry Pi Pico"><br>
+      Raspberry Pi Pico
+    </a><br>
+    <a href="https://github.com/lf-lang/ulf-pico-template/">template</a>
+  </td>
+  <td align="center" width="150">
+    <a href="https://micro-lf.org/platforms/espidf/">
+      <img src="https://micro-lf.org/assets/logos/espidf.svg" height="60" alt="ESP-IDF"><br>
+      ESP-IDF
+    </a>
+    <a href="https://github.com/lf-lang/ulf-esp-idf-template/">template</a>
+  </td>
+  <td align="center" width="150">
+    Patmos<br>
+    <a href="https://github.com/lf-lang/ulf-patmos-template/">template</a>
+  </td>
+  <td align="center" width="150">
+    <a href="https://micro-lf.org/platforms/posix/">
+      <img src="https://upload.wikimedia.org/wikipedia/commons/3/35/Tux.svg" height="60" alt="Linux"><br>
+      POSIX<br>(Linux / macOS)
+    </a>
+  </td>
+</tr>
+</table>
+
+---
+
+## Contributing
+
+### Code organization
+
+```
+src/ and include/   — the runtime
+ulf/                — the Lingua Franca compiler (ulfc) with the uC code generator
+examples/           — example programs for each target platform
+external/           — vendored dependencies (e.g. nanopb)
+test/               — unit, platform, and integration tests
 ```
 
-## Examples
+### Coding style
 
-### Linux/POSIX
+The runtime uses object-oriented C: a class is a struct with a constructor that populates its fields, methods are function pointers, and inheritance is achieved by placing the parent struct as the first field so parent and child pointers can be safely cast between each other. This allows child structs to override function pointers and achieve polymorphism.
 
-```shell
-cd examples/posix
-./buildAll.sh
-hello/build/app
+### Formatting
+
+We use `clang-format` 19.1.5 (the default on Ubuntu 24.04). Run it with:
+
+```sh
+make format
 ```
 
-### Zephyr
-Compile and run a simple test on Zephyr. This requires a correctly configured
-Zehyr environment, with West installed in a Python virtual environment, is
-activated. Inspect `.github/actions/zephyr/action.yml` for an example of setting up your Zephyr workspace. 
+### Tests
 
-First a simple HelloWorld on the `native_posix` target:
-```shell
-cd examples/zephyr/hello
-west build -b native_posix -p always -t run
+```sh
+make unit-test       # unit tests
+make lf-test         # integration tests (requires the `timeout` utility — macOS: brew install coreutils)
+make platform-test   # platform tests
+make examples        # build and run all examples
+make coverage        # unit test coverage report
+make ci              # roughly the full CI flow (requires Zephyr venv, RIOTBASE, and PICO_SDK_PATH)
 ```
 
-Then a simple blinky targeting NXP FRDM K64F. This will run with most boards supporting Zephyr that have a user LED.
-```shell
-cd examples/zephyr/blinky
-west build -b frdm_k64f -p always
-west flash
-```
-
-### RIOT
-Compile and run a simple blinky example on RIOT.
-This requires a correctly configured RIOT environment.
-Make sure that the environment variable `RIOTBASE` points to a `RIOT` codebase.
-
-```shell
-cd examples/riot/blinky
-make BOARD=native all term
-```
-
-### Pico
-Download `pico-sdk` and define PICO_SDK_PATH as an environmental variable.
-
-```shell
-cd examples/pico
-cmake -Bbuild
-cd build
-make
-```
-
-### Lingua Franca
-Reactor-uc includes a limited version of the Lingua Franca Compiler (lfc) found in `lfc`. In the future, the
-`reactor-uc` specific code-generation will be merged back upstream. By sourcing `env.bash`, `env.fish` or `env.zsh` the
-Lingua Franca Compiler will be aliased by `lfcg`.
-
-```shell
-lfcg test/lf/src/HelloUc.lf
-```
-
-Since the target platform is set to `Native`,`lfc` will generate a main function and invoke CMake directly on the
-generated sources. Run the program with:
-
-```shell
-test/lf/bin/HelloUc
-```
-
-### Project templates
-To start using reactor-uc in a project we recommend using one of our project templates:
-- [Zephyr](https://github.com/lf-lang/lf-zephyr-uc-template)
-- [RIOT](https://github.com/lf-lang/lf-riot-uc-template/)
-- [Raspberry Pi Pico](https://github.com/lf-lang/lf-pico-template/tree/reactor-uc)
-
+---
 
 ## References
 
-`reactor-uc` draws inspiration from the following existing open-source projects:
+`reactor-uc` draws on ideas and prior work from:
 
 - [reactor-cpp](https://github.com/lf-lang/reactor-cpp)
 - [reactor-c](https://github.com/lf-lang/reactor-c)
 - [qpc](https://github.com/QuantumLeaps/qpc)
-- [ssm-runtime](https://github.com/QuantumLeaps/qpc)
+- [ssm-runtime](https://github.com/ssm-lang/ssm-runtime)
 
-## Troubleshooting
-
-### Formatting
-
-We are using `clang-format` version 18.1.3 which is default with Ubuntu 24.04 for formatting in CI.
-
-### LFC
-
-If you get the following CMake error when calling `lfc/bin/lfc-dev`
-
-```
-CMake Error at CMakeLists.txt:7 (message):
-  Environment variable REACTOR_UC_PATH is not set.  Please source the
-  env.bash in reactor-uc.
-```
-
-Please source `env.bash`, `env.fish` or `env.zsh` to get the REACTOR_UC_PATH environment variable defined.
+Developed by researchers from TU Dresden, UC Berkeley, DTU, and the University of Verona.

@@ -4,7 +4,6 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
-
 /**
  * @brief An enumeration of possible return values from functions in reactor-uc.
  * This is comparable to errno in C. Feel free to add more error codes as needed.
@@ -12,15 +11,17 @@
 typedef enum {
   LF_OK = 0,
   LF_ERR,
-  LF_FATAL,
   LF_SLEEP_INTERRUPTED,
   LF_INVALID_TAG,
   LF_AFTER_STOP_TAG,
   LF_PAST_TAG,
-  LF_EMPTY,
+  LF_EVENT_QUEUE_EMPTY,
   LF_INVALID_VALUE,
-  LF_OUT_OF_BOUNDS,
-  LF_NO_MEM,
+  LF_EVENT_QUEUE_FULL,
+  LF_VALUE_BUFFER_FULL,
+  LF_NETWORK_CHANNEL_RETRY,
+  LF_NETWORK_CHANNEL_EMPTY,
+  LF_EVENT_NOT_FOUND,
 } lf_ret_t;
 
 /**

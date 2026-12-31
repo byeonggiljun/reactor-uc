@@ -13,10 +13,12 @@
 #define REMOTE_PROTOCOL_FAMILY AF_INET6
 
 Reactor parent;
-Environment env;
-Environment *_lf_environment = &env;
+FederatedEnvironment env;
+Environment *_lf_environment = &env.super;
 FederatedConnectionBundle bundle;
 FederatedConnectionBundle *net_bundles[] = {&bundle};
+StartupCoordinator startup_coordinator;
+ShutdownCoordinator shutdown_coordinator;
 
 CoapUdpIpChannel _coap_channel;
 NetworkChannel *channel = &_coap_channel.super;
@@ -26,15 +28,13 @@ bool client_callback_called = false;
 
 void setUp(void) {
   /* init environment */
-  Environment_ctor(&env, NULL);
-  env.net_bundles = net_bundles;
-  env.net_bundles_size = 1;
+  FederatedEnvironment_ctor(&env, NULL, NULL, false, net_bundles, 1, &startup_coordinator, &shutdown_coordinator, NULL);
 
   /* init channel */
   CoapUdpIpChannel_ctor(&_coap_channel, REMOTE_ADDRESS, REMOTE_PROTOCOL_FAMILY);
 
   /* init bundle */
-  FederatedConnectionBundle_ctor(&bundle, &parent, channel, NULL, NULL, 0, NULL, NULL, 0);
+  FederatedConnectionBundle_ctor(&bundle, &parent, channel, NULL, NULL, 0, NULL, NULL, 0, 0);
 }
 
 void tearDown(void) { channel->free(channel); }
@@ -73,7 +73,6 @@ void test_client_send_and_server_recv(void) {
 
   /* create message */
   FederateMessage msg;
-  msg.type = MessageType_TAGGED_MESSAGE;
   msg.which_message = FederateMessage_tagged_message_tag;
 
   TaggedMessage *port_message = &msg.message.tagged_message;
