@@ -34,7 +34,7 @@ class UcPlatformUtil(
         "${getReactorPointer(reaction.parent)}.reaction${reaction.index}.super.body"
 
     override fun getReactionDeadlineHandlerFunctionPointer(reaction: ReactionInstance): String =
-        "${getReactorPointer(reaction.parent)}.reaction${reaction.index}.super.deadline_handler"
+        "${getReactorPointer(reaction.parent)}.reaction${reaction.index}.super.deadline_violation_handler"
 
     override fun getReactionFunctionParameter1(reaction: ReactionInstance): String =
         "&(${getReactorPointer(reaction.parent)}.reaction${reaction.index})"
