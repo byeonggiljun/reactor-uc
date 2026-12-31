@@ -16,26 +16,26 @@ import org.lflang.util.FileUtil
 
 class UcGeneratorNonFederated(context: LFGeneratorContext, scopeProvider: LFGlobalScopeProvider) :
     UcGenerator(context, scopeProvider) {
-  fun doGenerateReactor(
+  private fun doGenerateReactor(
       resource: Resource,
       context: LFGeneratorContext,
       srcGenPath: Path,
-  ): GeneratorResult.Status {
+  ): UcReactorGenerator? {
     if (!canGenerate(errorsOccurred(), mainDef, messageReporter, context))
-        return GeneratorResult.Status.FAILED
+        return null
 
     if (context.args.generateFedTemplates) {
       messageReporter
           .nowhere()
           .error("Cannot generate federate templates for non-federated program")
-      return GeneratorResult.Status.FAILED
+      return null
     }
 
     // Generate header and source files for all instantiated reactors.
     getAllInstantiatedReactors(mainDef.reactor).map { generateReactorFiles(it, srcGenPath) }
 
     // Generate header and source files for the main reactor.
-    generateReactorFiles(mainDef.reactor, srcGenPath)
+    val mainGenerator = generateReactorFiles(mainDef.reactor, srcGenPath)
 
     // Generate preambles for all reactors.
     for (r in getAllImportedResources(resource)) {
@@ -45,7 +45,7 @@ class UcGeneratorNonFederated(context: LFGeneratorContext, scopeProvider: LFGlob
       codeMaps[srcGenPath.resolve(headerFile)] = preambleCodeMap
       FileUtil.writeToFile(preambleCodeMap.generatedCode, srcGenPath.resolve(headerFile), true)
     }
-    return GeneratorResult.Status.SUCCESS
+    return mainGenerator
   }
 
   override fun doGenerate(resource: Resource, context: LFGeneratorContext) {
@@ -56,34 +56,24 @@ class UcGeneratorNonFederated(context: LFGeneratorContext, scopeProvider: LFGlob
       return
     }
 
-    val res =
-        doGenerateReactor(
-            resource,
-            context,
-            fileConfig.srcGenPath,
-        )
+    val mainGenerator = doGenerateReactor(resource, context, fileConfig.srcGenPath) ?: return
+    val platformGenerator =
+        UcPlatformGeneratorNonFederated(this, fileConfig.srcGenPath, mainGenerator.getDelayedConnections())
+    platformGenerator.generatePlatformFiles()
 
-    if (res == GeneratorResult.Status.SUCCESS) {
-      // generate platform specific files
-      val platformGenerator = UcPlatformGeneratorNonFederated(this, fileConfig.srcGenPath)
-      platformGenerator.generatePlatformFiles()
-
-      if (AttributeUtils.getPlatform(mainDef.reactor) == PlatformType.Platform.NATIVE &&
-          !context.args.noCompile) {
-        if (platformGenerator.doCompile(context)) {
-          context.finish(GeneratorResult.Status.SUCCESS, codeMaps)
-        } else {
-          context.finish(GeneratorResult.Status.FAILED, codeMaps)
-        }
+    if (AttributeUtils.getPlatform(mainDef.reactor) == PlatformType.Platform.NATIVE &&
+        !context.args.noCompile) {
+      if (platformGenerator.doCompile(context)) {
+        context.finish(GeneratorResult.Status.SUCCESS, codeMaps)
       } else {
-        context.finish(GeneratorResult.GENERATED_NO_EXECUTABLE.apply(context, codeMaps))
+        context.finish(GeneratorResult.Status.FAILED, codeMaps)
       }
     } else {
-      return
+      context.finish(GeneratorResult.GENERATED_NO_EXECUTABLE.apply(context, codeMaps))
     }
   }
 
-  fun generateReactorFiles(reactor: Reactor, srcGenPath: Path) {
+  fun generateReactorFiles(reactor: Reactor, srcGenPath: Path): UcReactorGenerator {
     val generator = UcReactorGenerator(reactor, fileConfig, messageReporter)
     maxNumPendingEvents.set(reactor, generator.getMaxNumPendingEvents())
 
@@ -97,5 +87,6 @@ class UcGeneratorNonFederated(context: LFGeneratorContext, scopeProvider: LFGlob
 
     FileUtil.writeToFile(headerCodeMap.generatedCode, srcGenPath.resolve(headerFile), true)
     FileUtil.writeToFile(reactorCodeMap.generatedCode, srcGenPath.resolve(sourceFile), true)
+    return generator
   }
 }

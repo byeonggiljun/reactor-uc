@@ -57,6 +57,8 @@ class UcReactorGenerator(
       UcInstanceGenerator(
           reactor, parameters, ports, connections, reactions, fileConfig, messageReporter)
 
+  internal fun getDelayedConnections() = connections.getDelayedConnections()
+
   private fun takesExtraParameters(): Boolean =
       parameters.generateReactorCtorDefArguments().isNotEmpty() ||
           ports.generateReactorCtorDefArguments().isNotEmpty()

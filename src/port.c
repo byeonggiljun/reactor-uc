@@ -33,7 +33,12 @@ void Port_set(Port* self, const void* value) {
   // handler in which case the value is late too, and so is what it is passed to downstream.
   tag_t intended_tag = sched->intended_tag;
 
-  if (self->effects.size > 0 || self->observers.size > 0) {
+#if defined(SCHEDULER_STATIC)
+  const bool track_presence = true;
+#else
+  const bool track_presence = self->effects.size > 0 || self->observers.size > 0;
+#endif
+  if (track_presence) {
     if (self->value_size > 0) {
       memcpy(self->value_ptr, value, self->value_size);
     }

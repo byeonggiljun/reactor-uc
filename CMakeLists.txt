@@ -7,7 +7,6 @@ set(BUILD_LF_TESTS OFF CACHE BOOL "Build lf tests")
 set(BUILD_UNIT_TESTS OFF CACHE BOOL "Build unit tests")
 set(ASAN OFF CACHE BOOL "Compile with AddressSanitizer")
 set(PLATFORM "POSIX" CACHE STRING "Platform to target")
-set(SCHEDULER "DYNAMIC" CACHE STRING "Scheduler to use")
 set(NETWORK_CHANNEL_TCP_POSIX OFF CACHE BOOL "Use POSIX TCP NetworkChannel")
 set(FEDERATED OFF CACHE BOOL "Compile with federated sources")
 
@@ -35,6 +34,12 @@ if(BUILD_UNIT_TESTS OR BUILD_LF_TESTS)
   else ()
     message(WARNING "Please install clang-tidy!")
   endif()
+endif()
+
+if(FEDERATED)
+  set(SCHEDULER "DYNAMIC" CACHE STRING "Scheduler to use")
+else()
+  set(SCHEDULER "STATIC" CACHE STRING "Scheduler to use")
 endif()
 
 file(GLOB SOURCES "src/*.c" "src/network_channel/*.c" "external/proto/*.c")
@@ -86,7 +91,7 @@ endif()
 target_compile_definitions(reactor-uc PUBLIC "PLATFORM_${PLATFORM}")
 
 # Add compile definition for scheduler used
-target_compile_definitions(reactor-uc PRIVATE "SCHEDULER_${SCHEDULER}")
+target_compile_definitions(reactor-uc PUBLIC "SCHEDULER_${SCHEDULER}")
 
 if(NETWORK_CHANNEL_TCP_POSIX)
   target_compile_definitions(reactor-uc PRIVATE NETWORK_CHANNEL_TCP_POSIX)
