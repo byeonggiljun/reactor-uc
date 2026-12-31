@@ -73,6 +73,7 @@ static interval_t Environment_get_lag(Environment* self) {
 }
 
 void Environment_ctor(Environment* self, Reactor* main, Scheduler* scheduler, bool fast_mode) {
+  printf("Env ctor\n");
   self->main = main;
   self->scheduler = scheduler;
   self->platform = Platform_new();

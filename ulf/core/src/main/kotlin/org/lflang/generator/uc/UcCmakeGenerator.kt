@@ -76,7 +76,14 @@ open class UcCmakeGeneratorNonFederated(
   override val mainTarget = fileConfig.name
 
   override fun generateIncludeCmake(sources: List<Path>) =
-      doGenerateIncludeCmake(sources, emptyList())
+      doGenerateIncludeCmake(sources, emptyList()) +
+          """
+
+          |set(SCHEDULER STATIC CACHE STRING "Scheduler to use")
+          |if(SCHEDULER STREQUAL "STATIC")
+          |  set(CMAKE_C_FLAGS_DEBUG "-g -O0 -gdwarf-4")
+          |endif()
+          """.trimMargin() + "\n"
 }
 
 class UcCmakeGeneratorFederated(
@@ -92,5 +99,6 @@ class UcCmakeGeneratorFederated(
   override val mainTarget = federate.codeType
 
   override fun generateIncludeCmake(sources: List<Path>) =
-      doGenerateIncludeCmake(sources, federate.getCompileDefs())
+      doGenerateIncludeCmake(sources, federate.getCompileDefs()) +
+          "\nset(SCHEDULER DYNAMIC CACHE STRING \"Scheduler to use\")\n"
 }

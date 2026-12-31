@@ -144,32 +144,52 @@ open class UcMainGeneratorNonFederated(
     }
   }
 
-  override fun generateStartSource() =
-      with(PrependOperator) {
-        """
-            |#include "reactor-uc/reactor-uc.h"
-        ${" |"..generateIncludeScheduler()}
-            |#include "${fileConfig.getReactorHeaderPath(main).toUnixString()}"
-            |static ${main.codeType} main_reactor;
-            |static Environment lf_environment;
-            |Environment *_lf_environment = &lf_environment;
-        ${" |"..generateDefineQueues()}
-        ${" |"..generateDefineScheduler()}
-            |void lf_exit(void) {
-            |   Environment_free(&lf_environment);
-            |}
-            |void lf_start(void) {
-        ${" |  "..generateInitializeQueues()}
-        ${" |  "..generateInitializeScheduler()}
-            |    Environment_ctor(&lf_environment, (Reactor *)&main_reactor, scheduler, ${fast()});
-            |    ${main.codeType}_ctor(&main_reactor, NULL, _lf_environment ${ucParameterGenerator.generateReactorCtorDefaultArguments()});
-            |    _lf_environment->assemble(_lf_environment);
-            |    _lf_environment->start(_lf_environment);
-            |    lf_exit();
-            |}
-        """
-            .trimMargin()
-      }
+  internal var staticSchedule: UcScheduleGenerator? = null
+
+  override fun generateStartSource(): String = with(PrependOperator) {
+    val schedule = staticSchedule
+    fun selectScheduler(staticCode: String, dynamicCode: String): String =
+        if (schedule == null) dynamicCode
+        else "#if defined(SCHEDULER_STATIC)\n$staticCode\n#else\n$dynamicCode\n#endif"
+
+    val includes = selectScheduler(
+        "#include \"reactor-uc/schedulers/static/scheduler.h\"",
+        generateIncludeScheduler(),
+    )
+    val definitions = selectScheduler(
+        "static StaticScheduler _scheduler;\nstatic Scheduler* scheduler = &_scheduler.super;\n${schedule?.generateHelperFunctions().orEmpty()}",
+        "${generateDefineQueues()}\n${generateDefineScheduler()}",
+    )
+    val initialization = selectScheduler(
+        "StaticScheduler_ctor(&_scheduler, _lf_environment, ${getTimeout()}, ${keepAlive()});",
+        "${generateInitializeQueues()}\n${generateInitializeScheduler()}",
+    )
+    val scheduleSetup = schedule?.let {
+      "#if defined(SCHEDULER_STATIC)\n${it.generateScheduleCode(it.doGenerate())}\n#endif"
+    }.orEmpty()
+
+    """
+        |#include "reactor-uc/reactor-uc.h"
+    ${" |"..includes}
+        |#include "${fileConfig.getReactorHeaderPath(main).toUnixString()}"
+        |static ${main.codeType} main_reactor;
+        |static Environment lf_environment;
+        |Environment *_lf_environment = &lf_environment;
+    ${" |"..definitions}
+        |void lf_exit(void) {
+        |   Environment_free(&lf_environment);
+        |}
+        |void lf_start(void) {
+    ${" |"..initialization}
+        |    Environment_ctor(&lf_environment, (Reactor *)&main_reactor, scheduler, ${fast()});
+        |    ${main.codeType}_ctor(&main_reactor, NULL, _lf_environment ${ucParameterGenerator.generateReactorCtorDefaultArguments()});
+        |    _lf_environment->assemble(_lf_environment);
+    ${" |"..scheduleSetup}
+        |    _lf_environment->start(_lf_environment);
+        |    lf_exit();
+        |}
+    """.trimMargin()
+  }
 }
 
 class UcMainGeneratorFederated(

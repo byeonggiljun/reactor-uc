@@ -11,7 +11,7 @@ typedef struct Environment Environment;
 
 struct Scheduler {
   bool running;
-  interval_t start_time;
+  instant_t start_time;
   interval_t duration; // The duration after which the program should stop.
   bool keep_alive;     // Whether the program should keep running even if there are no more events to process.
   // The tag the values written by the executing reaction are intended for. This is the current tag, unless the reaction

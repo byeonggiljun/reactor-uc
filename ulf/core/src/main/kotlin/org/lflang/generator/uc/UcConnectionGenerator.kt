@@ -267,6 +267,8 @@ class UcConnectionGenerator(
 
   fun getNumFederatedConnectionBundles() = federatedConnectionBundles.size
 
+  internal fun getDelayedConnections() = nonFederatedConnections.filter { it.isDelayed }
+
   fun getNumConnectionsFromPort(instantiation: Instantiation?, port: Port): Int {
     var count = 0
     // Find all outgoing non-federated grouped connections from this port

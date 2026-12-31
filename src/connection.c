@@ -180,6 +180,7 @@ void DelayedConnection_trigger_downstreams(Connection* _self, tag_t intended_tag
   if (value_size > 0) {
     memcpy(self->staged_payload_ptr, value, value_size);
   }
+  LF_INFO(CONN, "self->staged_payload_ptr: %p", self->staged_payload_ptr);
   sched->register_for_cleanup(sched, &_self->super);
 }
 
